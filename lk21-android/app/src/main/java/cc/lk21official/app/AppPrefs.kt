@@ -1,0 +1,53 @@
+package cc.lk21official.app
+
+import android.content.Context
+import android.net.Uri
+
+class AppPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun getBaseUrl(): String {
+        val stored = prefs.getString(KEY_BASE_URL, null)
+        return normalizeBaseUrl(stored) ?: DEFAULT_BASE_URL
+    }
+
+    fun setBaseUrl(raw: String): String {
+        val normalized = normalizeBaseUrl(raw) ?: DEFAULT_BASE_URL
+        prefs.edit().putString(KEY_BASE_URL, normalized).apply()
+        return normalized
+    }
+
+    fun isValidMirrorUrl(raw: String): Boolean = normalizeBaseUrl(raw) != null
+
+    fun isAdblockEnabled(): Boolean = prefs.getBoolean(KEY_ADBLOCK_ENABLED, true)
+
+    fun setAdblockEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ADBLOCK_ENABLED, enabled).apply()
+    }
+
+    companion object {
+        const val DEFAULT_BASE_URL = "https://tv14.lk21official.cc/"
+        private const val PREFS_NAME = "lk21_prefs"
+        private const val KEY_BASE_URL = "base_url"
+        private const val KEY_ADBLOCK_ENABLED = "adblock_enabled"
+
+        fun normalizeBaseUrl(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            var candidate = raw.trim()
+            if (!candidate.startsWith("http://", ignoreCase = true) &&
+                !candidate.startsWith("https://", ignoreCase = true)
+            ) {
+                candidate = "https://$candidate"
+            }
+            if (candidate.startsWith("http://", ignoreCase = true)) {
+                candidate = "https://" + candidate.substring(7)
+            }
+            val uri = Uri.parse(candidate)
+            val host = uri.host?.lowercase() ?: return null
+            if (!host.contains('.') || host.contains(' ')) return null
+            val path = uri.encodedPath?.takeIf { it.isNotEmpty() } ?: "/"
+            val normalizedPath = if (path.endsWith("/")) path else "$path/"
+            return "https://$host$normalizedPath"
+        }
+    }
+}

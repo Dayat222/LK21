@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.LK21" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/lk_primary</item>
+        <item name="colorPrimaryVariant">@color/lk_primary_dark</item>
+        <item name="colorSecondary">@color/lk_primary</item>
+        <item name="android:windowBackground">@color/lk_surface</item>
+        <item name="android:statusBarColor">@color/lk_toolbar</item>
+        <item name="android:navigationBarColor">@color/lk_toolbar</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

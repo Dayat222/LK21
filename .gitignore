@@ -1,0 +1,10 @@
+rae-run.log
+rae-run.ndjson
+scripts/
+*.apk
+lk21-android/.gradle/
+lk21-android/build/
+lk21-android/app/build/
+lk21-android/local.properties
+lk21-android/keystore.properties
+lk21-android/keystore/*.jks
