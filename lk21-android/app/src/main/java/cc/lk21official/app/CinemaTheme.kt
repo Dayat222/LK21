@@ -11,7 +11,7 @@ object CinemaTheme {
                 '#adHomeTop, .chordyes, #webInfo, .alert, #adContainer, #nativeAds, .mobile-social-nav,',
                 '.watch-bar, .player-section-wrapper details, .main-section details,',
                 'a[href*="lk21-apk"], a[href*="chordyes.com"], a[href*="tele.lk21.de"],',
-                '#btn-subscribe, .btn-telegram, .player-action li.sh {',
+                '#btn-subscribe, .btn-telegram, #cinema, .player-action a#cinema {',
                 '  display: none !important;',
                 '}',
 
@@ -345,6 +345,7 @@ object CinemaTheme {
                 '.iframe-loader { background: #0F0F10 !important; color: #85858B !important; }',
                 '.player-action {',
                 '  display: flex !important;',
+                '  flex-wrap: wrap !important;',
                 '  justify-content: space-between !important;',
                 '  align-items: center !important;',
                 '  width: 100% !important;',
@@ -733,6 +734,30 @@ object CinemaTheme {
                 '  color: #EDEDED !important;',
                 '  border: 1px solid rgba(237,237,237,0.10) !important;',
                 '  border-radius: 10px !important;',
+                '}',
+
+                '/* Native Android Picture-in-Picture (PiP) video focus */',
+                'html.lk21-pip-mode, html.lk21-pip-mode body {',
+                '  overflow: hidden !important;',
+                '  background: #000000 !important;',
+                '}',
+                'html.lk21-pip-mode .main-player {',
+                '  position: fixed !important;',
+                '  inset: 0 !important;',
+                '  width: 100vw !important;',
+                '  height: 100vh !important;',
+                '  max-width: none !important;',
+                '  max-height: none !important;',
+                '  margin: 0 !important;',
+                '  padding: 0 !important;',
+                '  z-index: 2147483647 !important;',
+                '  background: #000000 !important;',
+                '}',
+                'html.lk21-pip-mode .main-player iframe#main-player {',
+                '  position: absolute !important;',
+                '  inset: 0 !important;',
+                '  width: 100% !important;',
+                '  height: 100% !important;',
                 '}'
             ].join('\n');
 
@@ -822,7 +847,7 @@ object CinemaTheme {
                     normalizeAnchor(anchors[i]);
                 }
 
-                var reportLinks = scope.querySelectorAll('a[data-target="#mdl-reports"]');
+                var reportLinks = scope.querySelectorAll('a[data-target="#mdl-reports"], a#cinema');
                 for (var r = 0; r < reportLinks.length; r++) {
                     var li = reportLinks[r].parentElement;
                     if (li && li.tagName === 'LI') {
@@ -867,6 +892,19 @@ object CinemaTheme {
                 });
                 window.__lk21UnslopObserver.observe(document.documentElement, { childList: true, subtree: true });
             }
+            if (!window.__lk21PopupBound) {
+                window.__lk21PopupBound = true;
+                document.addEventListener('click', function(ev) {
+                    var target = ev.target && ev.target.closest ? ev.target.closest('#openPopup') : null;
+                    if (!target) return;
+                    ev.preventDefault();
+                    ev.stopImmediatePropagation();
+                    if (window.Lk21Player && typeof window.Lk21Player.enterPip === 'function') {
+                        try { window.Lk21Player.enterPip(); } catch (e) {}
+                    }
+                }, true);
+            }
+
             if (!window.__lk21ScrollTrack && window.Lk21Scroll) {
                 window.__lk21ScrollTrack = true;
                 var lastTop = null;

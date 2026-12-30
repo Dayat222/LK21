@@ -27,6 +27,8 @@
     <string name="toast_press_back_again">Tekan kembali lagi untuk keluar</string>
     <string name="toast_cache_cleared">Cache dan cookie dibersihkan</string>
     <string name="toast_mirrors_synced">Domain mirror diperbarui otomatis</string>
+    <string name="toast_pip_unsupported">Perangkat tidak mendukung mode Popup (PiP)</string>
+    <string name="toast_pip_permission">Aktifkan izin Picture-in-Picture untuk LK21 di setelan HP</string>
     <string name="cast_title">Mirror ke TV</string>
     <string name="cast_subtitle">Tampilkan layar atau video di TV lewat Wi-Fi yang sama</string>
     <string name="cast_screen_title">Mirror layar HP ke TV</string>

@@ -1,15 +1,19 @@
 package cc.lk21official.app
 
 import android.annotation.SuppressLint
+import android.app.PictureInPictureParams
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +21,7 @@ import android.os.Message
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Rational
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -68,6 +73,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var loadingVeil: FrameLayout
     private lateinit var errorOverlay: LinearLayout
     private lateinit var tvErrorMessage: TextView
+    private lateinit var appHeader: View
+    private lateinit var headerDivider: View
+    private lateinit var bottomDivider: View
     private lateinit var btnBack: ImageButton
     private lateinit var brandGroup: LinearLayout
     private lateinit var etSearch: EditText
@@ -165,6 +173,9 @@ class MainActivity : AppCompatActivity() {
         loadingVeil = findViewById(R.id.loadingVeil)
         errorOverlay = findViewById(R.id.errorOverlay)
         tvErrorMessage = findViewById(R.id.tvErrorMessage)
+        appHeader = findViewById(R.id.appHeader)
+        headerDivider = findViewById(R.id.headerDivider)
+        bottomDivider = findViewById(R.id.bottomDivider)
         btnBack = findViewById(R.id.btnBack)
         brandGroup = findViewById(R.id.brandGroup)
         etSearch = findViewById(R.id.etSearch)
@@ -349,6 +360,7 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = Lk21WebViewClient()
         webView.webChromeClient = Lk21WebChromeClient()
         webView.addJavascriptInterface(ScrollBridge(), "Lk21Scroll")
+        webView.addJavascriptInterface(PlayerBridge(), "Lk21Player")
 
         webView.setDownloadListener { url, _, _, _, _ ->
             val uri = Uri.parse(url)
@@ -998,8 +1010,71 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        webView.onPause()
+        if (!isCurrentlyInPip()) {
+            webView.onPause()
+        }
         super.onPause()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations && !isCurrentlyInPip()) {
+            webView.onPause()
+        }
+        super.onStop()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (customView != null) {
+            enterVideoPipMode()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        applyPipUiState(isInPictureInPictureMode)
+    }
+
+    private fun isCurrentlyInPip(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+
+    private fun applyPipUiState(inPip: Boolean) {
+        val chromeVisibility = if (inPip) View.GONE else View.VISIBLE
+        appHeader.visibility = chromeVisibility
+        headerDivider.visibility = chromeVisibility
+        bottomDivider.visibility = chromeVisibility
+        bottomNav.visibility = chromeVisibility
+        if (inPip) {
+            progressBar.visibility = View.GONE
+            if (customView == null) {
+                webView.evaluateJavascript("document.documentElement.classList.add('lk21-pip-mode');", null)
+            }
+        } else {
+            webView.evaluateJavascript("document.documentElement.classList.remove('lk21-pip-mode');", null)
+        }
+    }
+
+    private fun enterVideoPipMode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            Toast.makeText(this, R.string.toast_pip_unsupported, Toast.LENGTH_SHORT).show()
+            return
+        }
+        hideKeyboard()
+        applyPipUiState(true)
+        try {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
+        } catch (_: Exception) {
+            applyPipUiState(false)
+            Toast.makeText(this, R.string.toast_pip_permission, Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onDestroy() {
@@ -1192,6 +1267,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setAtTop(atTop: Boolean) {
             isWebPageAtTop = atTop
+        }
+    }
+
+    private inner class PlayerBridge {
+        @JavascriptInterface
+        fun enterPip() {
+            runOnUiThread { enterVideoPipMode() }
         }
     }
 }
