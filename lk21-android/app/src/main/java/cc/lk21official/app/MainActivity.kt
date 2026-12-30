@@ -263,10 +263,18 @@ class MainActivity : AppCompatActivity() {
             } else {
                 reloadCurrentPage()
             }
-        }
-
-        findViewById<MaterialButton>(R.id.btnChangeMirror).setOnClickListener {
-            showSettingsSheet()
+            AppUpdater.checkForUpdate(this) { result ->
+                if (isFinishing || isDestroyed) return@checkForUpdate
+                when (result) {
+                    is CheckResult.Available -> {
+                        applySyncedMirrors(result.mirrors, reloadIfChanged = true)
+                    }
+                    is CheckResult.UpToDate -> {
+                        applySyncedMirrors(result.mirrors, reloadIfChanged = true)
+                    }
+                    is CheckResult.Error -> Unit
+                }
+            }
         }
 
         swipeRefresh.setColorSchemeResources(R.color.lk_accent)
@@ -830,19 +838,16 @@ class MainActivity : AppCompatActivity() {
         val sheet = BottomSheetDialog(this, R.style.Theme_LK21_BottomSheet)
         val view = LayoutInflater.from(this).inflate(R.layout.sheet_settings, null)
 
-        val movieInput = view.findViewById<EditText>(R.id.etMovieMirror)
-        val dramaInput = view.findViewById<EditText>(R.id.etDramaMirror)
         val tvAppVersion = view.findViewById<TextView>(R.id.tvAppVersion)
         val btnCheckUpdate = view.findViewById<MaterialButton>(R.id.btnSheetCheckUpdate)
         val adblockSwitch = view.findViewById<SwitchMaterial>(R.id.swAdblock)
         val btnReload = view.findViewById<MaterialButton>(R.id.btnSheetReload)
         val btnClear = view.findViewById<MaterialButton>(R.id.btnSheetClearCache)
-        val btnReset = view.findViewById<MaterialButton>(R.id.btnSheetReset)
-        val btnSave = view.findViewById<MaterialButton>(R.id.btnSheetSave)
 
-        movieInput.setText(prefs.getMovieBaseUrl())
-        dramaInput.setText(prefs.getDramaBaseUrl())
         adblockSwitch.isChecked = prefs.isAdblockEnabled()
+        adblockSwitch.setOnCheckedChangeListener { _, isChecked ->
+            prefs.setAdblockEnabled(isChecked)
+        }
 
         val (curCode, curName) = AppUpdater.getInstalledVersion(this)
         tvAppVersion.text = "v$curName ($curCode)"
@@ -860,11 +865,7 @@ class MainActivity : AppCompatActivity() {
                         showUpdateSheet(result.info, result.currentVersionName)
                     }
                     is CheckResult.UpToDate -> {
-                        val synced = applySyncedMirrors(result.mirrors, reloadIfChanged = true)
-                        if (synced) {
-                            movieInput.setText(prefs.getMovieBaseUrl())
-                            dramaInput.setText(prefs.getDramaBaseUrl())
-                        }
+                        applySyncedMirrors(result.mirrors, reloadIfChanged = true)
                         Toast.makeText(
                             this,
                             "${getString(R.string.update_up_to_date)} (v${result.currentVersionName})",
@@ -898,25 +899,6 @@ class MainActivity : AppCompatActivity() {
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
             Toast.makeText(this, R.string.toast_cache_cleared, Toast.LENGTH_SHORT).show()
-        }
-
-        btnReset.setOnClickListener {
-            prefs.resetToCentralMirrors()
-            prefs.setAdblockEnabled(true)
-            sheet.dismiss()
-            loadUrl(prefs.getMovieBaseUrl())
-        }
-
-        btnSave.setOnClickListener {
-            val rawMovie = movieInput.text?.toString().orEmpty()
-            val rawDrama = dramaInput.text?.toString().orEmpty()
-            if (!prefs.isValidMirrorUrl(rawMovie) || !prefs.isValidMirrorUrl(rawDrama)) {
-                Toast.makeText(this, R.string.toast_invalid_url, Toast.LENGTH_SHORT).show()
-            }
-            val (savedMovie, savedDrama) = prefs.setCustomMirrors(rawMovie, rawDrama)
-            prefs.setAdblockEnabled(adblockSwitch.isChecked)
-            sheet.dismiss()
-            loadUrl(if (isCurrentlyOnDrama()) savedDrama else savedMovie)
         }
 
         sheet.setContentView(view)
