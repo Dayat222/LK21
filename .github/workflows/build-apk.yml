@@ -37,30 +37,37 @@ jobs:
         run: |
           mkdir -p lk21-android/keystore
           python3 - <<'PY'
-          import base64, os, re
+          import base64, os, re, subprocess
 
-          raw_b64 = os.environ.get("KEYSTORE_BASE64", "")
-          cleaned = "".join(raw_b64.split())
+          def clean_secret(name: str) -> str:
+              return os.environ.get(name, "").lstrip("\ufeff").strip()
+
+          cleaned = "".join(clean_secret("KEYSTORE_BASE64").split())
           bad = re.sub(r"[A-Za-z0-9+/=]", "", cleaned)
           print(f"KEYSTORE_BASE64 cleaned_len={len(cleaned)} mod4={len(cleaned) % 4} non_b64_chars={len(bad)}")
-          if not cleaned:
-              raise SystemExit("ERROR: KEYSTORE_BASE64 secret is empty")
+          if not cleaned or bad:
+              raise SystemExit("ERROR: KEYSTORE_BASE64 secret invalid")
           data = base64.b64decode(cleaned)
           print(f"Decoded keystore bytes={len(data)}")
           with open("lk21-android/keystore/lk21-release.jks", "wb") as f:
               f.write(data)
 
-          store_pw = os.environ["KEYSTORE_PASSWORD"].strip()
-          key_alias = os.environ["KEY_ALIAS"].strip()
-          key_pw = os.environ["KEY_PASSWORD"].strip()
+          store_pw = clean_secret("KEYSTORE_PASSWORD")
+          key_alias = clean_secret("KEY_ALIAS")
+          key_pw = clean_secret("KEY_PASSWORD")
           with open("lk21-android/keystore.properties", "w", encoding="ascii", newline="\n") as f:
               f.write("storeFile=keystore/lk21-release.jks\n")
               f.write(f"storePassword={store_pw}\n")
               f.write(f"keyAlias={key_alias}\n")
               f.write(f"keyPassword={key_pw}\n")
+
+          subprocess.run(
+              ["keytool", "-list", "-keystore", "lk21-android/keystore/lk21-release.jks", "-storepass", store_pw],
+              check=True,
+              stdout=subprocess.DEVNULL,
+          )
+          print("Keystore verified with keytool")
           PY
-          keytool -list -keystore lk21-android/keystore/lk21-release.jks -storepass "$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')" >/dev/null
-          echo "Keystore verified with keytool"
 
       - name: Build signed Release APK
         run: gradle -p lk21-android assembleRelease --no-daemon --stacktrace
