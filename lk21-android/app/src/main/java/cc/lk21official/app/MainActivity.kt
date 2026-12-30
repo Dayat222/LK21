@@ -11,6 +11,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.provider.Settings
 import android.text.Editable
@@ -60,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var progressBar: ProgressBar
     private lateinit var bottomNav: BottomNavigationView
+    private lateinit var loadingVeil: FrameLayout
     private lateinit var errorOverlay: LinearLayout
     private lateinit var tvErrorMessage: TextView
     private lateinit var btnBack: ImageButton
@@ -69,6 +72,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnBrowse: ImageButton
     private lateinit var btnCast: ImageButton
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var veilFallbackRunnable: Runnable? = null
     private val tvCastServer = TvCastServer()
 
     @Volatile
@@ -112,6 +117,7 @@ class MainActivity : AppCompatActivity() {
         webView = findViewById(R.id.webView)
         progressBar = findViewById(R.id.progressBar)
         bottomNav = findViewById(R.id.bottomNav)
+        loadingVeil = findViewById(R.id.loadingVeil)
         errorOverlay = findViewById(R.id.errorOverlay)
         tvErrorMessage = findViewById(R.id.tvErrorMessage)
         btnBack = findViewById(R.id.btnBack)
@@ -318,8 +324,49 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadUrl(url: String) {
         hideError()
+        showLoadingVeil()
         syncBottomNavTab(url)
         webView.loadUrl(url)
+    }
+
+    private fun showLoadingVeil() {
+        veilFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        loadingVeil.animate().cancel()
+        loadingVeil.alpha = 1f
+        loadingVeil.visibility = View.VISIBLE
+        val fallback = Runnable {
+            webView.evaluateJavascript(CinemaTheme.UNSLOP_THEME_JS, null)
+            hideLoadingVeil()
+        }
+        veilFallbackRunnable = fallback
+        mainHandler.postDelayed(fallback, 3200L)
+    }
+
+    private fun hideLoadingVeil() {
+        veilFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        veilFallbackRunnable = null
+        if (loadingVeil.visibility == View.VISIBLE) {
+            loadingVeil.animate().cancel()
+            loadingVeil.animate()
+                .alpha(0f)
+                .setDuration(150L)
+                .withEndAction {
+                    loadingVeil.visibility = View.GONE
+                    loadingVeil.alpha = 1f
+                }
+                .start()
+        }
+    }
+
+    private fun isSameDocumentAnchor(currentUrl: String?, nextUrl: String): Boolean {
+        if (currentUrl.isNullOrBlank()) return false
+        val a = Uri.parse(currentUrl)
+        val b = Uri.parse(nextUrl)
+        return a.scheme == b.scheme &&
+            a.host == b.host &&
+            a.encodedPath == b.encodedPath &&
+            a.encodedQuery == b.encodedQuery &&
+            !b.encodedFragment.isNullOrEmpty()
     }
 
     private fun movieMirrorHost(): String {
@@ -366,6 +413,7 @@ class MainActivity : AppCompatActivity() {
     private fun showError(description: String?) {
         swipeRefresh.isRefreshing = false
         progressBar.visibility = View.GONE
+        hideLoadingVeil()
         tvErrorMessage.text = if (!description.isNullOrBlank()) {
             "${getString(R.string.error_default)}\n($description)"
         } else {
@@ -770,6 +818,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         tvCastServer.stop()
         if (customView != null) {
             hideCustomView()
@@ -823,6 +872,7 @@ class MainActivity : AppCompatActivity() {
             )
             if (rewritten != null) {
                 hideError()
+                showLoadingVeil()
                 syncBottomNavTab(rewritten)
                 view?.loadUrl(rewritten)
                 return true
@@ -835,7 +885,12 @@ class MainActivity : AppCompatActivity() {
                 adblockEnabled = prefs.isAdblockEnabled()
             )
             return when (action) {
-                NavAction.ALLOW_IN_WEBVIEW -> false
+                NavAction.ALLOW_IN_WEBVIEW -> {
+                    if (!isSameDocumentAnchor(view?.url, request.url.toString())) {
+                        showLoadingVeil()
+                    }
+                    false
+                }
                 NavAction.OPEN_EXTERNAL -> {
                     openExternal(request.url)
                     true
@@ -862,6 +917,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             hideError()
+            if (!url.isNullOrBlank() && !isSameDocumentAnchor(view?.url, url) && !swipeRefresh.isRefreshing) {
+                showLoadingVeil()
+            }
             syncBottomNavTab(url)
             syncHeaderNavState()
             progressBar.visibility = View.VISIBLE
@@ -879,7 +937,16 @@ class MainActivity : AppCompatActivity() {
             view?.title?.takeIf { it.isNotBlank() }?.let { currentPageTitle = it }
             syncBottomNavTab(url)
             syncHeaderNavState()
-            injectThemeAndAdblock(view)
+            if (view != null) {
+                view.evaluateJavascript(CinemaTheme.UNSLOP_THEME_JS) {
+                    if (prefs.isAdblockEnabled()) {
+                        view.evaluateJavascript(AdBlocker.ADBLOCK_INJECT_JS, null)
+                    }
+                    mainHandler.postDelayed({ hideLoadingVeil() }, 90L)
+                }
+            } else {
+                hideLoadingVeil()
+            }
         }
 
         override fun onReceivedError(

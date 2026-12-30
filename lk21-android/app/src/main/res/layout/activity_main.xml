@@ -162,6 +162,22 @@
                     android:background="@color/lk_bg_page" />
             </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
+            <FrameLayout
+                android:id="@+id/loadingVeil"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/lk_bg_page"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="visible">
+
+                <ProgressBar
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_gravity="center"
+                    android:indeterminateTint="@color/lk_accent" />
+            </FrameLayout>
+
             <LinearLayout
                 android:id="@+id/errorOverlay"
                 android:layout_width="match_parent"
