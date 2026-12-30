@@ -42,8 +42,8 @@ android {
         applicationId = "cc.lk21official.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.6.1"
+        versionCode = 18
+        versionName = "1.6.2"
         buildConfigField("String", "DEFAULT_MOVIE_URL", "\"$resolvedMovieUrl\"")
         buildConfigField("String", "DEFAULT_DRAMA_URL", "\"$resolvedDramaUrl\"")
     }
