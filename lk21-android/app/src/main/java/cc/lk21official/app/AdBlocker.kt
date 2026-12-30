@@ -50,7 +50,8 @@ object AdBlocker {
         "admaven.com",
         "pushground.com",
         "richpush.co",
-        "notifpush.com"
+        "notifpush.com",
+        "yellowishgather.com"
     )
 
     private val BLOCKED_PATH_SUBSTRINGS = listOf(
@@ -166,6 +167,14 @@ object AdBlocker {
 
         // Never break Cloudflare JSD/RUM/speculation endpoints.
         if (path.contains("/cdn-cgi/")) return false
+
+        // Block videonode.de click-gate ad overlay script ("THIS PLAYER CONTAINS ADS")
+        // while keeping videonode.de iframe/api.php functional.
+        if ((host == "videonode.de" || host.endsWith(".videonode.de")) &&
+            (path.contains("/script.min.js") || path.contains("/play1"))
+        ) {
+            return true
+        }
 
         // Never block active mirror hosts or essential CDN/player/search hosts.
         if (host == movieMirrorHost || host.endsWith(".$movieMirrorHost")) return false
