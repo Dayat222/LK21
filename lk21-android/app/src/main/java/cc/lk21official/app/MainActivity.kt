@@ -24,6 +24,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -84,6 +85,9 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile
     private var currentPageTitle: String = "LK21"
+
+    @Volatile
+    private var isWebPageAtTop: Boolean = true
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -247,8 +251,12 @@ class MainActivity : AppCompatActivity() {
 
         swipeRefresh.setColorSchemeResources(R.color.lk_accent)
         swipeRefresh.setProgressBackgroundColorSchemeResource(R.color.lk_bg_card)
+        swipeRefresh.setDistanceToTriggerSync((110 * resources.displayMetrics.density).toInt())
         swipeRefresh.setOnChildScrollUpCallback { _, _ ->
-            webView.scrollY > 0 || customView != null
+            customView != null ||
+                webView.scrollY > 0 ||
+                webView.canScrollVertically(-1) ||
+                !isWebPageAtTop
         }
         swipeRefresh.setOnRefreshListener {
             reloadCurrentPage()
@@ -312,6 +320,7 @@ class MainActivity : AppCompatActivity() {
 
         webView.webViewClient = Lk21WebViewClient()
         webView.webChromeClient = Lk21WebChromeClient()
+        webView.addJavascriptInterface(ScrollBridge(), "Lk21Scroll")
 
         webView.setDownloadListener { url, _, _, _, _ ->
             val uri = Uri.parse(url)
@@ -1080,6 +1089,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             super.onPageStarted(view, url, favicon)
+            isWebPageAtTop = true
             if (!url.isNullOrBlank()) {
                 val rewritten = AdBlocker.rewriteUnifiedUrl(
                     uri = Uri.parse(url),
@@ -1169,6 +1179,13 @@ class MainActivity : AppCompatActivity() {
 
         override fun onHideCustomView() {
             hideCustomView()
+        }
+    }
+
+    private inner class ScrollBridge {
+        @JavascriptInterface
+        fun setAtTop(atTop: Boolean) {
+            isWebPageAtTop = atTop
         }
     }
 }

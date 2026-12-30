@@ -24,12 +24,13 @@ object CinemaTheme {
                 '  border-color: rgba(237,237,237,0.08) !important;',
                 '}',
                 'html, body {',
-                '  overflow-x: hidden !important;',
+                '  overflow-x: clip !important;',
                 '  font-family: -apple-system, BlinkMacSystemFont, "Roboto", "Inter", sans-serif !important;',
                 '  font-size: 14px !important;',
                 '  line-height: 1.5 !important;',
                 '  -webkit-font-smoothing: antialiased !important;',
                 '}',
+                'body { overflow-y: visible !important; }',
                 'main.site-content {',
                 '  padding-top: 8px !important;',
                 '  padding-bottom: 24px !important;',
@@ -702,6 +703,23 @@ object CinemaTheme {
                     }
                 });
                 window.__lk21UnslopObserver.observe(document.documentElement, { childList: true, subtree: true });
+            }
+            if (!window.__lk21ScrollTrack && window.Lk21Scroll) {
+                window.__lk21ScrollTrack = true;
+                var lastTop = null;
+                function syncTopState() {
+                    var y = window.scrollY || window.pageYOffset ||
+                        (document.documentElement ? document.documentElement.scrollTop : 0) ||
+                        (document.body ? document.body.scrollTop : 0) || 0;
+                    var atTop = y <= 2;
+                    if (atTop !== lastTop) {
+                        lastTop = atTop;
+                        try { window.Lk21Scroll.setAtTop(atTop); } catch (e) {}
+                    }
+                }
+                window.addEventListener('scroll', syncTopState, { passive: true, capture: true });
+                document.addEventListener('scroll', syncTopState, { passive: true, capture: true });
+                syncTopState();
             }
             return 'ok';
         })();

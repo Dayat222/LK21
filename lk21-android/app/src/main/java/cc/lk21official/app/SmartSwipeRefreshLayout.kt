@@ -32,6 +32,10 @@ class SmartSwipeRefreshLayout @JvmOverloads constructor(
                     declined = true
                     return false
                 }
+                if (dy < -touchSlop) {
+                    declined = true
+                    return false
+                }
                 if (dy < touchSlop * 2) {
                     return false
                 }
