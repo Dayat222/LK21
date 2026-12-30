@@ -8,3 +8,4 @@ lk21-android/app/build/
 lk21-android/local.properties
 lk21-android/keystore.properties
 lk21-android/keystore/*.jks
+update.json

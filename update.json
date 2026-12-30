@@ -1,8 +1,0 @@
-{
-  "versionCode": 6,
-  "versionName": "1.4.0",
-  "sha256": "edac32d527c963ddad2474968a63da91678107fc61c2ccea1178f4b7fd8b9bb7",
-  "sizeBytes": 1809129,
-  "notes": "v1.4.0: add In-App Update with private GitHub PAT, update.json & SHA-256 verification",
-  "publishedAt": "2026-12-30T07:36:06Z"
-}

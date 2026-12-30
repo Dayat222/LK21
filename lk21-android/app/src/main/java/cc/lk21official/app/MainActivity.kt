@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var veilFallbackRunnable: Runnable? = null
+    private var hideVeilRunnable: Runnable? = null
     private val tvCastServer = TvCastServer()
 
     @Volatile
@@ -171,7 +172,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         brandGroup.setOnClickListener {
-            loadUrl(activeSectionBaseUrl())
+            loadUrl(prefs.getMovieBaseUrl())
         }
 
         etSearch.addTextChangedListener(object : TextWatcher {
@@ -225,26 +226,11 @@ class MainActivity : AppCompatActivity() {
     private fun setupBottomNav() {
         bottomNav.setOnItemSelectedListener { item ->
             if (suppressNavSelection) return@setOnItemSelectedListener true
-            hideKeyboard()
-            when (item.itemId) {
-                R.id.nav_movie -> {
-                    loadUrl(prefs.getMovieBaseUrl())
-                    true
-                }
-                R.id.nav_drama -> {
-                    loadUrl(prefs.getDramaBaseUrl())
-                    true
-                }
-                R.id.nav_popular -> {
-                    loadUrl("${activeSectionBaseUrl()}populer")
-                    true
-                }
-                R.id.nav_settings -> {
-                    showSettingsSheet()
-                    false
-                }
-                else -> false
-            }
+            handleBottomNavAction(item.itemId, false)
+        }
+        bottomNav.setOnItemReselectedListener { item ->
+            if (suppressNavSelection) return@setOnItemReselectedListener
+            handleBottomNavAction(item.itemId, true)
         }
 
         findViewById<MaterialButton>(R.id.btnRetry).setOnClickListener {
@@ -253,7 +239,7 @@ class MainActivity : AppCompatActivity() {
             if (current.isNullOrBlank() || current == "about:blank") {
                 loadUrl(prefs.getMovieBaseUrl())
             } else {
-                webView.reload()
+                reloadCurrentPage()
             }
         }
 
@@ -267,9 +253,39 @@ class MainActivity : AppCompatActivity() {
             webView.scrollY > 0 || customView != null
         }
         swipeRefresh.setOnRefreshListener {
-            hideError()
-            webView.reload()
+            reloadCurrentPage()
         }
+    }
+
+    private fun normalizeComparableUrl(url: String?): String =
+        url?.trim()?.trimEnd('/')?.lowercase(Locale.ROOT).orEmpty()
+
+    private fun handleBottomNavAction(itemId: Int, isReselected: Boolean): Boolean {
+        hideKeyboard()
+        val targetUrl = when (itemId) {
+            R.id.nav_home -> prefs.getMovieBaseUrl()
+            R.id.nav_movie -> "${prefs.getMovieBaseUrl()}latest"
+            R.id.nav_drama -> prefs.getDramaBaseUrl()
+            R.id.nav_popular -> "${activeSectionBaseUrl()}populer"
+            R.id.nav_settings -> {
+                showSettingsSheet()
+                return false
+            }
+            else -> return false
+        }
+        if (isReselected && normalizeComparableUrl(webView.url) == normalizeComparableUrl(targetUrl)) {
+            webView.evaluateJavascript("window.scrollTo({top: 0, behavior: 'smooth'});", null)
+        } else {
+            loadUrl(targetUrl)
+        }
+        return true
+    }
+
+    private fun reloadCurrentPage() {
+        hideError()
+        swipeRefresh.isRefreshing = false
+        showLoadingVeil()
+        webView.reload()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -353,6 +369,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showLoadingVeil() {
         veilFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        hideVeilRunnable?.let { mainHandler.removeCallbacks(it) }
+        hideVeilRunnable = null
         loadingVeil.animate().cancel()
         loadingVeil.alpha = 1f
         loadingVeil.visibility = View.VISIBLE
@@ -361,12 +379,24 @@ class MainActivity : AppCompatActivity() {
             hideLoadingVeil()
         }
         veilFallbackRunnable = fallback
-        mainHandler.postDelayed(fallback, 3200L)
+        mainHandler.postDelayed(fallback, 4500L)
+    }
+
+    private fun scheduleHideLoadingVeil(delayMs: Long = 120L) {
+        hideVeilRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            hideVeilRunnable = null
+            hideLoadingVeil()
+        }
+        hideVeilRunnable = r
+        mainHandler.postDelayed(r, delayMs)
     }
 
     private fun hideLoadingVeil() {
         veilFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
         veilFallbackRunnable = null
+        hideVeilRunnable?.let { mainHandler.removeCallbacks(it) }
+        hideVeilRunnable = null
         if (loadingVeil.visibility == View.VISIBLE) {
             loadingVeil.animate().cancel()
             loadingVeil.animate()
@@ -423,7 +453,8 @@ class MainActivity : AppCompatActivity() {
         val targetId = when {
             path.startsWith("/populer") -> R.id.nav_popular
             AdBlocker.isDramaHost(uri.host, dramaMirrorHost()) -> R.id.nav_drama
-            else -> R.id.nav_movie
+            path.startsWith("/latest") -> R.id.nav_movie
+            else -> R.id.nav_home
         }
         if (bottomNav.selectedItemId != targetId) {
             suppressNavSelection = true
@@ -825,8 +856,7 @@ class MainActivity : AppCompatActivity() {
 
         btnReload.setOnClickListener {
             sheet.dismiss()
-            hideError()
-            webView.reload()
+            reloadCurrentPage()
         }
 
         btnClear.setOnClickListener {
@@ -1058,7 +1088,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             hideError()
-            if (!url.isNullOrBlank() && !isSameDocumentAnchor(view?.url, url) && !swipeRefresh.isRefreshing) {
+            if (!url.isNullOrBlank() && !isSameDocumentAnchor(view?.url, url)) {
                 showLoadingVeil()
             }
             syncBottomNavTab(url)
@@ -1083,7 +1113,7 @@ class MainActivity : AppCompatActivity() {
                     if (prefs.isAdblockEnabled()) {
                         view.evaluateJavascript(AdBlocker.ADBLOCK_INJECT_JS, null)
                     }
-                    mainHandler.postDelayed({ hideLoadingVeil() }, 90L)
+                    scheduleHideLoadingVeil(120L)
                 }
             } else {
                 hideLoadingVeil()

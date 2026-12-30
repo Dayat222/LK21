@@ -418,6 +418,8 @@ object CinemaTheme {
                 style.id = STYLE_ID;
                 style.textContent = css;
                 (document.head || document.documentElement).appendChild(style);
+            } else if (document.head && document.head.lastElementChild !== existing) {
+                document.head.appendChild(existing);
             }
 
             var labelMap = {

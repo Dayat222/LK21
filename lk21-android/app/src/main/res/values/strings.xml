@@ -6,6 +6,7 @@
     <string name="cd_clear_search">Hapus pencarian</string>
     <string name="cd_browse">Jelajahi</string>
     <string name="cd_cast">Mirror ke TV</string>
+    <string name="nav_home">Home</string>
     <string name="nav_movie">Movie</string>
     <string name="nav_drama">Drama</string>
     <string name="nav_popular">Populer</string>
