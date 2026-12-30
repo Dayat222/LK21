@@ -76,13 +76,28 @@ object AdBlocker {
         "lk21official.cc",
         "lk21official.dev",
         "lk21.de",
+        "nontondrama.vip",
         "nontondrama.my",
         "nontondrama.cc",
+        "dramamu.lk21.de",
+        "drama.mu",
+        "d21.team",
+        "d21.page",
         "dadadidi.de",
         "videonode.de",
         "playcdn.de",
-        "d21.page",
         "dafton.de"
+    )
+
+    private val DRAMA_REDIRECT_HOSTS = listOf(
+        "dramamu.lk21.de",
+        "drama.mu"
+    )
+
+    private val MOVIE_REDIRECT_HOSTS = listOf(
+        "d21.team",
+        "lk21.de",
+        "d21.page"
     )
 
     private val EXTERNAL_INTENT_HOSTS = listOf(
@@ -91,15 +106,70 @@ object AdBlocker {
         "m.youtube.com"
     )
 
-    fun shouldBlockSubresource(uri: Uri, currentMirrorHost: String): Boolean {
+    fun isDramaHost(host: String?, dramaMirrorHost: String): Boolean {
+        val h = host?.lowercase(Locale.ROOT) ?: return false
+        return h == dramaMirrorHost ||
+            h.endsWith(".$dramaMirrorHost") ||
+            h.contains("nontondrama") ||
+            matchesAnySuffix(h, DRAMA_REDIRECT_HOSTS)
+    }
+
+    /**
+     * Rewrites LK21 <-> Nontondrama interstitial & cross-domain jump URLs directly
+     * to the configured Movie/Drama base URL so the user never sees a redirect page.
+     */
+    fun rewriteUnifiedUrl(
+        uri: Uri,
+        movieBaseUrl: String,
+        dramaBaseUrl: String
+    ): String? {
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+        val path = uri.encodedPath ?: ""
+        val trimmedPath = path.trimStart('/')
+        val query = uri.encodedQuery
+
+        // 1. Bypass /nontondrama countdown interstitial -> direct Drama mirror URL
+        val cleanPath = path.trimEnd('/').lowercase(Locale.ROOT)
+        if (cleanPath == "/nontondrama") {
+            val pageParam = uri.getQueryParameter("page")?.trim()?.trimStart('/').orEmpty()
+            return if (pageParam.isNotEmpty()) {
+                "$dramaBaseUrl$pageParam"
+            } else {
+                dramaBaseUrl
+            }
+        }
+
+        // 2. Rewrite dramamu.lk21.de / drama.mu -> configured Drama mirror
+        if (matchesAnySuffix(host, DRAMA_REDIRECT_HOSTS)) {
+            val suffix = if (!query.isNullOrEmpty()) "$trimmedPath?$query" else trimmedPath
+            return "$dramaBaseUrl$suffix"
+        }
+
+        // 3. Rewrite d21.team / lk21.de / d21.page -> configured Movie mirror
+        if (matchesAnySuffix(host, MOVIE_REDIRECT_HOSTS)) {
+            val suffix = if (!query.isNullOrEmpty()) "$trimmedPath?$query" else trimmedPath
+            return "$movieBaseUrl$suffix"
+        }
+
+        return null
+    }
+
+    fun shouldBlockSubresource(
+        uri: Uri,
+        movieMirrorHost: String,
+        dramaMirrorHost: String
+    ): Boolean {
         val host = uri.host?.lowercase(Locale.ROOT) ?: return false
         val path = (uri.encodedPath ?: "").lowercase(Locale.ROOT)
 
         // Never break Cloudflare JSD/RUM/speculation endpoints.
         if (path.contains("/cdn-cgi/")) return false
 
-        // Never block the active mirror host or essential CDN/player/search hosts.
-        if (host == currentMirrorHost || host.endsWith(".$currentMirrorHost")) return false
+        // Never block active mirror hosts or essential CDN/player/search hosts.
+        if (host == movieMirrorHost || host.endsWith(".$movieMirrorHost")) return false
+        if (host == dramaMirrorHost || host.endsWith(".$dramaMirrorHost")) return false
         if (matchesAnyExactOrSubdomain(host, ESSENTIAL_HOSTS)) return false
 
         if (matchesAnyExactOrSubdomain(host, BLOCKED_HOSTS)) return true
@@ -108,7 +178,8 @@ object AdBlocker {
 
     fun classifyMainFrameNavigation(
         uri: Uri,
-        currentMirrorHost: String,
+        movieMirrorHost: String,
+        dramaMirrorHost: String,
         adblockEnabled: Boolean
     ): NavAction {
         val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return NavAction.BLOCK_REDIRECT
@@ -126,12 +197,7 @@ object AdBlocker {
             return if (adblockEnabled) NavAction.BLOCK_REDIRECT else NavAction.OPEN_EXTERNAL
         }
 
-        if (host == currentMirrorHost || host.endsWith(".$currentMirrorHost")) {
-            return NavAction.ALLOW_IN_WEBVIEW
-        }
-
-        val mirrorBase = extractBaseDomain(currentMirrorHost)
-        if (mirrorBase != null && (host == mirrorBase || host.endsWith(".$mirrorBase"))) {
+        if (isHostOrBaseMatch(host, movieMirrorHost) || isHostOrBaseMatch(host, dramaMirrorHost)) {
             return NavAction.ALLOW_IN_WEBVIEW
         }
 
@@ -148,6 +214,12 @@ object AdBlocker {
     fun emptyResponse(): WebResourceResponse =
         WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
 
+    private fun isHostOrBaseMatch(host: String, mirrorHost: String): Boolean {
+        if (host == mirrorHost || host.endsWith(".$mirrorHost")) return true
+        val base = extractBaseDomain(mirrorHost) ?: return false
+        return host == base || host.endsWith(".$base")
+    }
+
     private fun matchesAnyExactOrSubdomain(host: String, targets: Set<String>): Boolean {
         return targets.any { target -> host == target || host.endsWith(".$target") }
     }
@@ -161,7 +233,51 @@ object AdBlocker {
         return if (parts.size >= 2) parts.takeLast(2).joinToString(".") else null
     }
 
-    val COSMETIC_INJECT_JS: String = """
+    val UNIFIED_APP_CSS_JS: String = """
+        (function() {
+            var STYLE_ID = 'lk21-apk-unified';
+            if (!document.getElementById(STYLE_ID)) {
+                var style = document.createElement('style');
+                style.id = STYLE_ID;
+                style.textContent = [
+                    'nav.mobile-bottom-bar { display: none !important; }',
+                    'nav.mobile-nav { background: #141418 !important; border-bottom: 1px solid #24242E !important; box-shadow: none !important; }',
+                    'body { padding-bottom: 16px !important; }',
+                    'a[href*="lk21-apk"], a[href*="chordyes.com"], a[href*="tele.lk21.de"] { display: none !important; }'
+                ].join('\n');
+                (document.head || document.documentElement).appendChild(style);
+            }
+
+            function normalizeInternalLinks(root) {
+                var scope = root && root.querySelectorAll ? root : document;
+                var anchors = scope.querySelectorAll('a[target="_blank"]');
+                for (var i = 0; i < anchors.length; i++) {
+                    var a = anchors[i];
+                    var href = (a.getAttribute('href') || '').toLowerCase();
+                    if (href.indexOf('/nontondrama') !== -1 ||
+                        href.indexOf('nontondrama') !== -1 ||
+                        href.indexOf('lk21') !== -1 ||
+                        href.indexOf('d21.team') !== -1 ||
+                        href.indexOf('drama.mu') !== -1 ||
+                        href.indexOf('dadadidi.de') !== -1 ||
+                        href.startsWith('/')) {
+                        a.setAttribute('target', '_self');
+                    }
+                }
+            }
+
+            normalizeInternalLinks(document);
+
+            if (!window.__lk21LinkObserver && window.MutationObserver && document.documentElement) {
+                window.__lk21LinkObserver = new MutationObserver(function() {
+                    normalizeInternalLinks(document);
+                });
+                window.__lk21LinkObserver.observe(document.documentElement, { childList: true, subtree: true });
+            }
+        })();
+    """.trimIndent()
+
+    val ADBLOCK_INJECT_JS: String = """
         (function() {
             try {
                 window.open = function() { return null; };

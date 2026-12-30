@@ -1,26 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LK21</string>
-    <string name="cd_home">Beranda</string>
-    <string name="cd_adblock">Toggle Adblock</string>
-    <string name="cd_reload">Muat ulang</string>
-    <string name="cd_settings">Pengaturan</string>
+    <string name="nav_movie">Movie</string>
+    <string name="nav_drama">Drama</string>
+    <string name="nav_popular">Populer</string>
+    <string name="nav_settings">Setelan</string>
     <string name="error_title">Gagal Memuat Halaman</string>
     <string name="error_default">Koneksi terputus atau domain mirror sedang tidak dapat diakses.</string>
     <string name="action_retry">Coba Lagi</string>
-    <string name="action_change_mirror">Ganti Mirror</string>
+    <string name="action_change_mirror">Atur Mirror</string>
     <string name="settings_title">Pengaturan LK21</string>
-    <string name="settings_mirror_hint">https://tv14.lk21official.cc/</string>
-    <string name="settings_mirror_label">URL Domain Mirror</string>
+    <string name="settings_movie_label">Mirror Movie</string>
+    <string name="settings_movie_hint">https://tv14.lk21official.cc/</string>
+    <string name="settings_drama_label">Mirror Drama / Series</string>
+    <string name="settings_drama_hint">https://tv1.nontondrama.vip/</string>
     <string name="settings_adblock_label">Blokir iklan, popup &amp; redirect</string>
-    <string name="settings_reset_default">Reset Default</string>
-    <string name="settings_clear_cache">Bersihkan Cache &amp; Cookie</string>
-    <string name="settings_save">Simpan &amp; Muat</string>
+    <string name="settings_reload">Muat Ulang</string>
+    <string name="settings_clear_cache">Hapus Cache</string>
+    <string name="settings_reset_default">Reset</string>
+    <string name="settings_save">Simpan</string>
     <string name="settings_cancel">Batal</string>
     <string name="toast_redirect_blocked">Redirect iklan diblokir</string>
     <string name="toast_press_back_again">Tekan kembali sekali lagi untuk keluar</string>
-    <string name="toast_adblock_on">Adblock &amp; popup blocker aktif</string>
-    <string name="toast_adblock_off">Adblock &amp; popup blocker nonaktif</string>
     <string name="toast_cache_cleared">Cache dan cookie dibersihkan</string>
     <string name="toast_invalid_url">URL tidak valid, memakai default</string>
 </resources>

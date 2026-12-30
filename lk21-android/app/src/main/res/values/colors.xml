@@ -2,11 +2,15 @@
 <resources>
     <color name="lk_primary">#A70836</color>
     <color name="lk_primary_dark">#7E0628</color>
+    <color name="lk_accent_rose">#F43F6E</color>
+    <color name="lk_accent_rose_bg">#29F43F6E</color>
     <color name="lk_surface">#0F0F12</color>
+    <color name="lk_nav_bg">#141418</color>
     <color name="lk_toolbar">#18181D</color>
-    <color name="lk_border">#2A2A33</color>
+    <color name="lk_dialog_bg">#1E1E26</color>
+    <color name="lk_border">#343440</color>
     <color name="lk_text_primary">#F5F5F7</color>
-    <color name="lk_text_secondary">#A8A8B3</color>
+    <color name="lk_text_secondary">#B4B4C2</color>
     <color name="lk_accent_green">#22C55E</color>
     <color name="lk_accent_muted">#7A7A86</color>
 </resources>

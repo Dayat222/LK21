@@ -6,14 +6,26 @@ import android.net.Uri
 class AppPrefs(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun getBaseUrl(): String {
-        val stored = prefs.getString(KEY_BASE_URL, null)
-        return normalizeBaseUrl(stored) ?: DEFAULT_BASE_URL
+    fun getMovieBaseUrl(): String {
+        val stored = prefs.getString(KEY_MOVIE_URL, null)
+            ?: prefs.getString(KEY_LEGACY_BASE_URL, null)
+        return normalizeBaseUrl(stored) ?: DEFAULT_MOVIE_URL
     }
 
-    fun setBaseUrl(raw: String): String {
-        val normalized = normalizeBaseUrl(raw) ?: DEFAULT_BASE_URL
-        prefs.edit().putString(KEY_BASE_URL, normalized).apply()
+    fun setMovieBaseUrl(raw: String): String {
+        val normalized = normalizeBaseUrl(raw) ?: DEFAULT_MOVIE_URL
+        prefs.edit().putString(KEY_MOVIE_URL, normalized).apply()
+        return normalized
+    }
+
+    fun getDramaBaseUrl(): String {
+        val stored = prefs.getString(KEY_DRAMA_URL, null)
+        return normalizeBaseUrl(stored) ?: DEFAULT_DRAMA_URL
+    }
+
+    fun setDramaBaseUrl(raw: String): String {
+        val normalized = normalizeBaseUrl(raw) ?: DEFAULT_DRAMA_URL
+        prefs.edit().putString(KEY_DRAMA_URL, normalized).apply()
         return normalized
     }
 
@@ -26,9 +38,12 @@ class AppPrefs(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://tv14.lk21official.cc/"
+        const val DEFAULT_MOVIE_URL = "https://tv14.lk21official.cc/"
+        const val DEFAULT_DRAMA_URL = "https://tv1.nontondrama.vip/"
         private const val PREFS_NAME = "lk21_prefs"
-        private const val KEY_BASE_URL = "base_url"
+        private const val KEY_LEGACY_BASE_URL = "base_url"
+        private const val KEY_MOVIE_URL = "movie_base_url"
+        private const val KEY_DRAMA_URL = "drama_base_url"
         private const val KEY_ADBLOCK_ENABLED = "adblock_enabled"
 
         fun normalizeBaseUrl(raw: String?): String? {
