@@ -121,7 +121,7 @@ class MainActivity : AppCompatActivity() {
             loadUrl(prefs.getMovieBaseUrl())
         }
         syncBottomNavTab(webView.url ?: prefs.getMovieBaseUrl())
-        syncHeaderNavState()
+        syncHeaderNavState(webView.url ?: prefs.getMovieBaseUrl())
 
         AppUpdater.cleanupOldApks(this)
         AppUpdater.checkForUpdate(this) { result ->
@@ -362,6 +362,7 @@ class MainActivity : AppCompatActivity() {
         hideError()
         showLoadingVeil()
         syncBottomNavTab(url)
+        syncHeaderNavState(url)
         webView.loadUrl(url)
     }
 
@@ -438,10 +439,18 @@ class MainActivity : AppCompatActivity() {
         return if (isCurrentlyOnDrama()) prefs.getDramaBaseUrl() else prefs.getMovieBaseUrl()
     }
 
-    private fun syncHeaderNavState() {
-        val canBack = webView.canGoBack()
-        btnBack.visibility = if (canBack) View.VISIBLE else View.GONE
-        brandGroup.visibility = if (canBack) View.GONE else View.VISIBLE
+    private fun isTopLevelDestination(url: String?): Boolean {
+        if (url.isNullOrBlank()) return true
+        val uri = Uri.parse(url)
+        if (!uri.encodedQuery.isNullOrEmpty()) return false
+        val path = (uri.encodedPath ?: "").trimEnd('/').lowercase(Locale.ROOT)
+        return path.isEmpty() || path == "/latest" || path == "/populer"
+    }
+
+    private fun syncHeaderNavState(url: String? = webView.url) {
+        val showBack = webView.canGoBack() && !isTopLevelDestination(url)
+        btnBack.visibility = if (showBack) View.VISIBLE else View.GONE
+        brandGroup.visibility = if (showBack) View.GONE else View.VISIBLE
     }
 
     private fun syncBottomNavTab(url: String?) {
@@ -1083,7 +1092,7 @@ class MainActivity : AppCompatActivity() {
                 showLoadingVeil()
             }
             syncBottomNavTab(url)
-            syncHeaderNavState()
+            syncHeaderNavState(url)
             progressBar.visibility = View.VISIBLE
         }
 
@@ -1098,7 +1107,7 @@ class MainActivity : AppCompatActivity() {
             progressBar.visibility = View.GONE
             view?.title?.takeIf { it.isNotBlank() }?.let { currentPageTitle = it }
             syncBottomNavTab(url)
-            syncHeaderNavState()
+            syncHeaderNavState(url)
             if (view != null) {
                 view.evaluateJavascript(CinemaTheme.UNSLOP_THEME_JS) {
                     if (prefs.isAdblockEnabled()) {
