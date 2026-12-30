@@ -1,14 +1,18 @@
 package cc.lk21official.app
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
@@ -63,6 +67,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etSearch: EditText
     private lateinit var btnClearSearch: ImageButton
     private lateinit var btnBrowse: ImageButton
+    private lateinit var btnCast: ImageButton
+
+    private val tvCastServer = TvCastServer()
+
+    @Volatile
+    private var activeStream: StreamCandidate? = null
+
+    @Volatile
+    private var currentPageTitle: String = "LK21"
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -106,6 +119,7 @@ class MainActivity : AppCompatActivity() {
         etSearch = findViewById(R.id.etSearch)
         btnClearSearch = findViewById(R.id.btnClearSearch)
         btnBrowse = findViewById(R.id.btnBrowse)
+        btnCast = findViewById(R.id.btnCast)
     }
 
     private fun applyEdgeToEdgeInsets() {
@@ -158,6 +172,12 @@ class MainActivity : AppCompatActivity() {
             hideKeyboard()
             showBrowseSheet()
         }
+
+        btnCast.setOnClickListener {
+            hideKeyboard()
+            showCastSheet()
+        }
+        updateCastIconState()
     }
 
     private fun submitSearch(rawQuery: String) {
@@ -434,6 +454,153 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateCastIconState() {
+        val colorRes = when {
+            tvCastServer.isRunning() -> R.color.lk_positive
+            activeStream != null -> R.color.lk_accent
+            else -> R.color.lk_text_secondary
+        }
+        btnCast.imageTintList = ColorStateList.valueOf(getColor(colorRes))
+    }
+
+    private fun openSystemCastSettings() {
+        val castIntent = Intent(Settings.ACTION_CAST_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(castIntent)
+            return
+        } catch (_: Exception) {
+        }
+        val displayIntent = Intent(Settings.ACTION_DISPLAY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(displayIntent)
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.cast_toast_no_settings, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openStreamInExternalPlayer(stream: StreamCandidate) {
+        val mime = if (stream.isHls) "application/x-mpegURL" else "video/*"
+        val headerList = ArrayList<String>()
+        for ((k, v) in stream.headers) {
+            headerList.add(k)
+            headerList.add(v)
+        }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(stream.url), mime)
+            putExtra("title", stream.title)
+            if (headerList.isNotEmpty()) {
+                putExtra("headers", headerList.toTypedArray())
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(Intent.createChooser(intent, getString(R.string.cast_external_action)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Tidak ada aplikasi Cast atau pemutar video", Toast.LENGTH_SHORT)
+                .show()
+        }
+    }
+
+    private fun showCastSheet() {
+        val sheet = BottomSheetDialog(this, R.style.Theme_LK21_BottomSheet)
+        val view = LayoutInflater.from(this).inflate(R.layout.sheet_cast, null)
+
+        val btnCastScreen = view.findViewById<MaterialButton>(R.id.btnCastScreen)
+        val tvStreamStatus = view.findViewById<TextView>(R.id.tvStreamStatus)
+        val swTvServer = view.findViewById<SwitchMaterial>(R.id.swTvServer)
+        val tvServerUrlBox = view.findViewById<LinearLayout>(R.id.tvServerUrlBox)
+        val tvServerUrl = view.findViewById<TextView>(R.id.tvServerUrl)
+        val btnCopyTvUrl = view.findViewById<MaterialButton>(R.id.btnCopyTvUrl)
+        val btnCastExternal = view.findViewById<MaterialButton>(R.id.btnCastExternal)
+
+        val stream = activeStream
+        if (stream != null) {
+            val baseLabel = getString(
+                if (stream.isHls) R.string.cast_stream_ready_hls else R.string.cast_stream_ready_mp4
+            )
+            tvStreamStatus.text = "$baseLabel · ${stream.title}"
+            tvStreamStatus.setTextColor(getColor(R.color.lk_positive))
+        } else {
+            tvStreamStatus.text = getString(R.string.cast_stream_waiting)
+            tvStreamStatus.setTextColor(getColor(R.color.lk_text_muted))
+        }
+
+        val positive = getColor(R.color.lk_positive)
+        swTvServer.thumbTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(positive, Color.parseColor("#A1A1A6"))
+        )
+        swTvServer.trackTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(Color.parseColor("#524CC38A"), Color.parseColor("#2E2E35"))
+        )
+
+        fun renderServerBox() {
+            val ip = TvCastServer.getLocalIpAddress()
+            if (tvCastServer.isRunning() && ip != null) {
+                tvServerUrl.text = "http://$ip:${tvCastServer.port}"
+                tvServerUrlBox.visibility = View.VISIBLE
+            } else {
+                tvServerUrlBox.visibility = View.GONE
+            }
+        }
+
+        swTvServer.isChecked = tvCastServer.isRunning()
+        renderServerBox()
+
+        swTvServer.setOnCheckedChangeListener { _, checked ->
+            if (checked) {
+                val ip = TvCastServer.getLocalIpAddress()
+                if (ip == null) {
+                    swTvServer.isChecked = false
+                    Toast.makeText(this, R.string.cast_toast_no_wifi, Toast.LENGTH_SHORT).show()
+                    return@setOnCheckedChangeListener
+                }
+                tvCastServer.currentStream = activeStream
+                if (!tvCastServer.start()) {
+                    swTvServer.isChecked = false
+                    Toast.makeText(this, "Gagal menjalankan server TV", Toast.LENGTH_SHORT).show()
+                    return@setOnCheckedChangeListener
+                }
+            } else {
+                tvCastServer.stop()
+            }
+            renderServerBox()
+            updateCastIconState()
+        }
+
+        btnCopyTvUrl.setOnClickListener {
+            val urlText = tvServerUrl.text?.toString().orEmpty()
+            if (urlText.isNotEmpty()) {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("LK21 TV URL", urlText))
+                Toast.makeText(this, R.string.cast_toast_copied, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnCastScreen.setOnClickListener {
+            sheet.dismiss()
+            openSystemCastSettings()
+        }
+
+        btnCastExternal.setOnClickListener {
+            val current = activeStream
+            if (current == null) {
+                Toast.makeText(this, R.string.cast_toast_no_stream, Toast.LENGTH_SHORT).show()
+            } else {
+                sheet.dismiss()
+                openStreamInExternalPlayer(current)
+            }
+        }
+
+        sheet.setContentView(view)
+        sheet.show()
+    }
+
     private fun showBrowseSheet() {
         val sheet = BottomSheetDialog(this, R.style.Theme_LK21_BottomSheet)
         val view = LayoutInflater.from(this).inflate(R.layout.sheet_browse, null)
@@ -603,6 +770,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        tvCastServer.stop()
         if (customView != null) {
             hideCustomView()
         }
@@ -617,18 +785,29 @@ class MainActivity : AppCompatActivity() {
             view: WebView?,
             request: WebResourceRequest?
         ): WebResourceResponse? {
-            if (request == null || !prefs.isAdblockEnabled()) return null
-            if (request.isForMainFrame) return null
-            return if (AdBlocker.shouldBlockSubresource(
+            if (request == null) return null
+            if (!request.isForMainFrame) {
+                if (prefs.isAdblockEnabled() &&
+                    AdBlocker.shouldBlockSubresource(
+                        request.url,
+                        movieMirrorHost(),
+                        dramaMirrorHost()
+                    )
+                ) {
+                    return AdBlocker.emptyResponse()
+                }
+                val candidate = TvCastServer.detectStream(
                     request.url,
-                    movieMirrorHost(),
-                    dramaMirrorHost()
+                    request.requestHeaders ?: emptyMap(),
+                    currentPageTitle
                 )
-            ) {
-                AdBlocker.emptyResponse()
-            } else {
-                null
+                if (candidate != null && candidate.url != activeStream?.url) {
+                    activeStream = candidate
+                    tvCastServer.currentStream = candidate
+                    runOnUiThread { updateCastIconState() }
+                }
             }
+            return null
         }
 
         override fun shouldOverrideUrlLoading(
@@ -697,6 +876,7 @@ class MainActivity : AppCompatActivity() {
             super.onPageFinished(view, url)
             swipeRefresh.isRefreshing = false
             progressBar.visibility = View.GONE
+            view?.title?.takeIf { it.isNotBlank() }?.let { currentPageTitle = it }
             syncBottomNavTab(url)
             syncHeaderNavState()
             injectThemeAndAdblock(view)
@@ -720,6 +900,13 @@ class MainActivity : AppCompatActivity() {
         override fun onProgressChanged(view: WebView?, newProgress: Int) {
             progressBar.progress = newProgress
             progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+        }
+
+        override fun onReceivedTitle(view: WebView?, title: String?) {
+            super.onReceivedTitle(view, title)
+            if (!title.isNullOrBlank()) {
+                currentPageTitle = title
+            }
         }
 
         override fun onCreateWindow(

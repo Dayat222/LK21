@@ -5,6 +5,7 @@
     <string name="cd_back">Kembali</string>
     <string name="cd_clear_search">Hapus pencarian</string>
     <string name="cd_browse">Jelajahi</string>
+    <string name="cd_cast">Mirror ke TV</string>
     <string name="nav_movie">Movie</string>
     <string name="nav_drama">Drama</string>
     <string name="nav_popular">Populer</string>
@@ -32,4 +33,21 @@
     <string name="toast_press_back_again">Tekan kembali lagi untuk keluar</string>
     <string name="toast_cache_cleared">Cache dan cookie dibersihkan</string>
     <string name="toast_invalid_url">URL tidak valid, memakai default</string>
+    <string name="cast_title">Mirror ke TV</string>
+    <string name="cast_subtitle">Tampilkan layar atau video di TV lewat Wi-Fi yang sama</string>
+    <string name="cast_screen_title">Mirror layar HP ke TV</string>
+    <string name="cast_screen_desc">Buka Screencast atau Wireless Display untuk Smart TV, Android TV, atau Chromecast</string>
+    <string name="cast_screen_action">Hubungkan ke TV</string>
+    <string name="cast_wifi_title">Mode browser TV (Wi-Fi)</string>
+    <string name="cast_wifi_desc">Buka alamat di browser Smart TV mana saja tanpa install aplikasi tambahan</string>
+    <string name="cast_wifi_toggle">Aktifkan server TV</string>
+    <string name="cast_copy_url">Salin alamat</string>
+    <string name="cast_external_action">Kirim ke Cast atau VLC</string>
+    <string name="cast_stream_waiting">Belum ada stream — putar film dulu</string>
+    <string name="cast_stream_ready_hls">Stream siap · HLS</string>
+    <string name="cast_stream_ready_mp4">Stream siap · MP4</string>
+    <string name="cast_toast_copied">Alamat TV disalin</string>
+    <string name="cast_toast_no_wifi">Hubungkan HP ke Wi-Fi terlebih dahulu</string>
+    <string name="cast_toast_no_stream">Putar video dulu agar stream terdeteksi</string>
+    <string name="cast_toast_no_settings">Pengaturan Cast tidak tersedia di perangkat ini</string>
 </resources>
