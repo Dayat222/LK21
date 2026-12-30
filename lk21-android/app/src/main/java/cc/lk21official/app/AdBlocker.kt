@@ -3,6 +3,8 @@ package cc.lk21official.app
 import android.net.Uri
 import android.webkit.WebResourceResponse
 import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 
 enum class NavAction {
@@ -222,6 +224,50 @@ object AdBlocker {
 
     fun emptyResponse(): WebResourceResponse =
         WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+
+    /**
+     * Patches playcdn.de/style.min.css to force-hide the inner player click-gate
+     * ad overlay (#uyeouyeo / .message-box). Fail-open on any network error.
+     */
+    fun interceptPlaycdnCss(
+        uri: Uri,
+        headers: Map<String, String>
+    ): WebResourceResponse? {
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+        val path = (uri.encodedPath ?: "").lowercase(Locale.ROOT)
+        if ((host != "playcdn.de" && !host.endsWith(".playcdn.de")) || !path.endsWith("/style.min.css")) {
+            return null
+        }
+
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 8000
+                requestMethod = "GET"
+                headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+                    ?.value?.let { setRequestProperty("User-Agent", it) }
+                headers.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }
+                    ?.value?.let { setRequestProperty("Referer", it) }
+            }
+            if (conn.responseCode !in 200..299) {
+                null
+            } else {
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val patched = body +
+                    "\na#uyeouyeo,a#uyeouyeo.visible,.message-box{display:none!important;visibility:hidden!important;pointer-events:none!important;opacity:0!important;}\n"
+                WebResourceResponse(
+                    "text/css",
+                    "utf-8",
+                    ByteArrayInputStream(patched.toByteArray(Charsets.UTF_8))
+                )
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
     private fun isHostOrBaseMatch(host: String, mirrorHost: String): Boolean {
         if (host == mirrorHost || host.endsWith(".$mirrorHost")) return true

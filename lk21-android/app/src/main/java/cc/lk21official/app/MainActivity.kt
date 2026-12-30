@@ -308,7 +308,6 @@ class MainActivity : AppCompatActivity() {
             builtInZoomControls = false
             displayZoomControls = false
             cacheMode = WebSettings.LOAD_DEFAULT
-            userAgentString = userAgentString.replace("; wv", "")
         }
 
         webView.webViewClient = Lk21WebViewClient()
@@ -1015,6 +1014,12 @@ class MainActivity : AppCompatActivity() {
                     )
                 ) {
                     return AdBlocker.emptyResponse()
+                }
+                if (prefs.isAdblockEnabled()) {
+                    AdBlocker.interceptPlaycdnCss(
+                        request.url,
+                        request.requestHeaders ?: emptyMap()
+                    )?.let { return it }
                 }
                 val candidate = TvCastServer.detectStream(
                     request.url,
