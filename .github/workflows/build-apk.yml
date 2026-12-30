@@ -36,13 +36,13 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p lk21-android/keystore
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > lk21-android/keystore/lk21-release.jks
-          cat > lk21-android/keystore.properties <<EOF
-          storeFile=keystore/lk21-release.jks
-          storePassword=${KEYSTORE_PASSWORD}
-          keyAlias=${KEY_ALIAS}
-          keyPassword=${KEY_PASSWORD}
-          EOF
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > lk21-android/keystore/lk21-release.jks
+          {
+            echo "storeFile=keystore/lk21-release.jks"
+            printf 'storePassword=%s\n' "$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')"
+            printf 'keyAlias=%s\n' "$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')"
+            printf 'keyPassword=%s\n' "$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')"
+          } > lk21-android/keystore.properties
 
       - name: Build signed Release APK
         run: gradle -p lk21-android assembleRelease --no-daemon --stacktrace
