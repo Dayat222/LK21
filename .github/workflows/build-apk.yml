@@ -80,11 +80,44 @@ jobs:
           cp lk21-android/app/build/outputs/apk/release/app-release.apk LK21-release.apk
           ls -lh LK21-release.apk
 
+      - name: Generate update.json metadata
+        run: |
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, re, subprocess
+
+          gradle_text = open("lk21-android/app/build.gradle.kts", encoding="utf-8").read()
+          vc_match = re.search(r"versionCode\s*=\s*(\d+)", gradle_text)
+          vn_match = re.search(r'versionName\s*=\s*"([^"]+)"', gradle_text)
+          if not vc_match or not vn_match:
+              raise SystemExit("ERROR: failed to parse versionCode/versionName")
+
+          apk_path = "LK21-release.apk"
+          h = hashlib.sha256()
+          with open(apk_path, "rb") as f:
+              for chunk in iter(lambda: f.read(65536), b""):
+                  h.update(chunk)
+
+          notes = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
+          payload = {
+              "versionCode": int(vc_match.group(1)),
+              "versionName": vn_match.group(1),
+              "sha256": h.hexdigest(),
+              "sizeBytes": os.path.getsize(apk_path),
+              "notes": notes,
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          with open("update.json", "w", encoding="utf-8") as f:
+              json.dump(payload, f, indent=2)
+          print(json.dumps(payload, indent=2))
+          PY
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: LK21-release-apk
-          path: LK21-release.apk
+          path: |
+            LK21-release.apk
+            update.json
           retention-days: 30
 
       - name: Publish or update GitHub Release
@@ -92,9 +125,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest LK21-release.apk --clobber
+            gh release upload latest LK21-release.apk update.json --clobber
           else
-            gh release create latest LK21-release.apk \
+            gh release create latest LK21-release.apk update.json \
               --title "LK21 Release APK" \
               --notes "Signed release build of LK21 Android WebView Enhanced APK."
           fi

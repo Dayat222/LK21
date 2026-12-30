@@ -50,4 +50,16 @@
     <string name="cast_toast_no_wifi">Hubungkan HP ke Wi-Fi terlebih dahulu</string>
     <string name="cast_toast_no_stream">Putar video dulu agar stream terdeteksi</string>
     <string name="cast_toast_no_settings">Pengaturan Cast tidak tersedia di perangkat ini</string>
+    <string name="settings_token_label">GitHub token (repo private)</string>
+    <string name="settings_token_hint">github_pat_...</string>
+    <string name="settings_check_update">Cek pembaruan</string>
+    <string name="settings_checking_update">Memeriksa...</string>
+    <string name="update_title">Pembaruan tersedia</string>
+    <string name="update_later">Nanti</string>
+    <string name="update_install">Unduh dan pasang</string>
+    <string name="update_downloading">Mengunduh...</string>
+    <string name="update_verifying">Memverifikasi SHA-256...</string>
+    <string name="update_up_to_date">Sudah memakai versi terbaru</string>
+    <string name="update_needs_token">Isi GitHub token (Contents: Read-only) di Setelan dulu</string>
+    <string name="update_grant_install">Aktifkan izin pasang aplikasi untuk LK21</string>
 </resources>

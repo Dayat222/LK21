@@ -39,6 +39,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -84,9 +85,20 @@ class MainActivity : AppCompatActivity() {
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var pendingInstallApk: java.io.File? = null
     private var lastBackPressMs: Long = 0L
     private var lastBlockedToastMs: Long = 0L
     private var suppressNavSelection: Boolean = false
+
+    private val installPermLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val apk = pendingInstallApk
+        if (apk != null && apk.exists() && AppUpdater.canInstallPackages(this)) {
+            pendingInstallApk = null
+            AppUpdater.launchInstaller(this, apk)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,6 +120,16 @@ class MainActivity : AppCompatActivity() {
         }
         syncBottomNavTab(webView.url ?: prefs.getMovieBaseUrl())
         syncHeaderNavState()
+
+        AppUpdater.cleanupOldApks(this)
+        val savedToken = prefs.getGithubToken()
+        if (savedToken.isNotBlank()) {
+            AppUpdater.checkForUpdate(this, savedToken) { result ->
+                if (!isFinishing && !isDestroyed && result is CheckResult.Available) {
+                    showUpdateSheet(result.info, result.currentVersionName)
+                }
+            }
+        }
     }
 
     private fun bindViews() {
@@ -744,6 +766,9 @@ class MainActivity : AppCompatActivity() {
 
         val movieInput = view.findViewById<EditText>(R.id.etMovieMirror)
         val dramaInput = view.findViewById<EditText>(R.id.etDramaMirror)
+        val tokenInput = view.findViewById<EditText>(R.id.etGithubToken)
+        val tvAppVersion = view.findViewById<TextView>(R.id.tvAppVersion)
+        val btnCheckUpdate = view.findViewById<MaterialButton>(R.id.btnSheetCheckUpdate)
         val adblockSwitch = view.findViewById<SwitchMaterial>(R.id.swAdblock)
         val btnReload = view.findViewById<MaterialButton>(R.id.btnSheetReload)
         val btnClear = view.findViewById<MaterialButton>(R.id.btnSheetClearCache)
@@ -752,7 +777,41 @@ class MainActivity : AppCompatActivity() {
 
         movieInput.setText(prefs.getMovieBaseUrl())
         dramaInput.setText(prefs.getDramaBaseUrl())
+        tokenInput.setText(prefs.getGithubToken())
         adblockSwitch.isChecked = prefs.isAdblockEnabled()
+
+        val (curCode, curName) = AppUpdater.getInstalledVersion(this)
+        tvAppVersion.text = "v$curName ($curCode)"
+
+        btnCheckUpdate.setOnClickListener {
+            val token = tokenInput.text?.toString().orEmpty().trim()
+            prefs.setGithubToken(token)
+            btnCheckUpdate.isEnabled = false
+            btnCheckUpdate.text = getString(R.string.settings_checking_update)
+            AppUpdater.checkForUpdate(this, token) { result ->
+                btnCheckUpdate.isEnabled = true
+                btnCheckUpdate.text = getString(R.string.settings_check_update)
+                when (result) {
+                    is CheckResult.Available -> {
+                        sheet.dismiss()
+                        showUpdateSheet(result.info, result.currentVersionName)
+                    }
+                    is CheckResult.UpToDate -> {
+                        Toast.makeText(
+                            this,
+                            "${getString(R.string.update_up_to_date)} (v${result.currentVersionName})",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    CheckResult.NeedsToken -> {
+                        Toast.makeText(this, R.string.update_needs_token, Toast.LENGTH_LONG).show()
+                    }
+                    is CheckResult.Error -> {
+                        Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
 
         val rose = getColor(R.color.lk_accent)
         adblockSwitch.thumbTintList = android.content.res.ColorStateList(
@@ -793,9 +852,91 @@ class MainActivity : AppCompatActivity() {
             }
             val savedMovie = prefs.setMovieBaseUrl(rawMovie)
             val savedDrama = prefs.setDramaBaseUrl(rawDrama)
+            prefs.setGithubToken(tokenInput.text?.toString().orEmpty())
             prefs.setAdblockEnabled(adblockSwitch.isChecked)
             sheet.dismiss()
             loadUrl(if (isCurrentlyOnDrama()) savedDrama else savedMovie)
+        }
+
+        sheet.setContentView(view)
+        sheet.show()
+    }
+
+    private fun showUpdateSheet(info: UpdateInfo, currentVersionName: String) {
+        val sheet = BottomSheetDialog(this, R.style.Theme_LK21_BottomSheet)
+        val view = LayoutInflater.from(this).inflate(R.layout.sheet_update, null)
+
+        val tvMeta = view.findViewById<TextView>(R.id.tvUpdateMeta)
+        val tvNotes = view.findViewById<TextView>(R.id.tvUpdateNotes)
+        val progressBox = view.findViewById<LinearLayout>(R.id.updateProgressBox)
+        val pb = view.findViewById<ProgressBar>(R.id.pbUpdateDownload)
+        val tvProgress = view.findViewById<TextView>(R.id.tvUpdateProgress)
+        val btnLater = view.findViewById<MaterialButton>(R.id.btnUpdateLater)
+        val btnInstall = view.findViewById<MaterialButton>(R.id.btnUpdateInstall)
+
+        val sizeLabel = if (info.sizeBytes > 0) " · ${AppUpdater.formatMb(info.sizeBytes)}" else ""
+        tvMeta.text = "v$currentVersionName → v${info.versionName}$sizeLabel"
+        tvNotes.text = info.notes.ifBlank { "Pembaruan aplikasi LK21" }
+
+        btnLater.setOnClickListener { sheet.dismiss() }
+
+        btnInstall.setOnClickListener {
+            btnInstall.isEnabled = false
+            btnLater.isEnabled = false
+            sheet.setCancelable(false)
+            progressBox.visibility = View.VISIBLE
+            pb.isIndeterminate = true
+            tvProgress.text = getString(R.string.update_downloading)
+
+            AppUpdater.downloadApk(
+                context = this,
+                info = info,
+                token = prefs.getGithubToken(),
+                onProgress = { pct, downloaded, total ->
+                    if (pct >= 0) {
+                        pb.isIndeterminate = false
+                        pb.progress = pct
+                        tvProgress.text = if (total > 0) {
+                            "${AppUpdater.formatMb(downloaded)} / ${AppUpdater.formatMb(total)} · $pct%"
+                        } else {
+                            "$pct%"
+                        }
+                    }
+                    if (pct >= 100) {
+                        tvProgress.text = getString(R.string.update_verifying)
+                    }
+                },
+                onComplete = { res ->
+                    sheet.setCancelable(true)
+                    res.onSuccess { apkFile ->
+                        if (AppUpdater.canInstallPackages(this)) {
+                            sheet.dismiss()
+                            AppUpdater.launchInstaller(this, apkFile)
+                        } else {
+                            pendingInstallApk = apkFile
+                            sheet.dismiss()
+                            Toast.makeText(this, R.string.update_grant_install, Toast.LENGTH_LONG)
+                                .show()
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                                val permIntent = Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:$packageName")
+                                )
+                                installPermLauncher.launch(permIntent)
+                            }
+                        }
+                    }.onFailure { err ->
+                        btnInstall.isEnabled = true
+                        btnLater.isEnabled = true
+                        progressBox.visibility = View.GONE
+                        Toast.makeText(
+                            this,
+                            err.message ?: "Gagal mengunduh pembaruan",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            )
         }
 
         sheet.setContentView(view)

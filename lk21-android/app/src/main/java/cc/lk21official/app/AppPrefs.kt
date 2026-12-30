@@ -37,6 +37,12 @@ class AppPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_ADBLOCK_ENABLED, enabled).apply()
     }
 
+    fun getGithubToken(): String = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty().trim()
+
+    fun setGithubToken(raw: String) {
+        prefs.edit().putString(KEY_GITHUB_TOKEN, raw.trim()).apply()
+    }
+
     companion object {
         const val DEFAULT_MOVIE_URL = "https://tv14.lk21official.cc/"
         const val DEFAULT_DRAMA_URL = "https://tv1.nontondrama.vip/"
@@ -45,6 +51,7 @@ class AppPrefs(context: Context) {
         private const val KEY_MOVIE_URL = "movie_base_url"
         private const val KEY_DRAMA_URL = "drama_base_url"
         private const val KEY_ADBLOCK_ENABLED = "adblock_enabled"
+        private const val KEY_GITHUB_TOKEN = "github_token"
 
         fun normalizeBaseUrl(raw: String?): String? {
             if (raw.isNullOrBlank()) return null
