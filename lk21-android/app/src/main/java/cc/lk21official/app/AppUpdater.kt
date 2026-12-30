@@ -16,6 +16,11 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executors
 
+data class RemoteMirrors(
+    val movieUrl: String?,
+    val dramaUrl: String?
+)
+
 data class UpdateInfo(
     val versionCode: Long,
     val versionName: String,
@@ -29,12 +34,14 @@ sealed class CheckResult {
     data class Available(
         val info: UpdateInfo,
         val currentVersionName: String,
-        val currentVersionCode: Long
+        val currentVersionCode: Long,
+        val mirrors: RemoteMirrors? = null
     ) : CheckResult()
 
     data class UpToDate(
         val currentVersionName: String,
-        val currentVersionCode: Long
+        val currentVersionCode: Long,
+        val mirrors: RemoteMirrors? = null
     ) : CheckResult()
 
     data class Error(val message: String) : CheckResult()
@@ -109,6 +116,13 @@ object AppUpdater {
                     val sha256 = meta.optString("sha256", "").lowercase(Locale.ROOT)
                     val sizeBytes = meta.optLong("sizeBytes", 0L)
                     val notes = meta.optString("notes", "Pembaruan aplikasi LK21")
+                    val remoteMovie = meta.optString("movieUrl", "").trim().takeIf { it.isNotEmpty() }
+                    val remoteDrama = meta.optString("dramaUrl", "").trim().takeIf { it.isNotEmpty() }
+                    val mirrors = if (remoteMovie != null || remoteDrama != null) {
+                        RemoteMirrors(movieUrl = remoteMovie, dramaUrl = remoteDrama)
+                    } else {
+                        null
+                    }
 
                     if (remoteCode > currentCode) {
                         CheckResult.Available(
@@ -121,10 +135,11 @@ object AppUpdater {
                                 apkDownloadUrl = APK_DOWNLOAD_URL
                             ),
                             currentVersionName = currentName,
-                            currentVersionCode = currentCode
+                            currentVersionCode = currentCode,
+                            mirrors = mirrors
                         )
                     } else {
-                        CheckResult.UpToDate(currentName, currentCode)
+                        CheckResult.UpToDate(currentName, currentCode, mirrors = mirrors)
                     }
                 }
             } catch (e: Exception) {

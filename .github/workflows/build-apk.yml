@@ -70,7 +70,15 @@ jobs:
           PY
 
       - name: Build signed Release APK
-        run: gradle -p lk21-android assembleRelease --no-daemon --stacktrace
+        env:
+          MOVIE_BASE_URL: ${{ vars.MOVIE_BASE_URL }}
+          DRAMA_BASE_URL: ${{ vars.DRAMA_BASE_URL }}
+        run: |
+          MOVIE_URL="${MOVIE_BASE_URL:-https://tv14.lk21official.cc/}"
+          DRAMA_URL="${DRAMA_BASE_URL:-https://tv1.nontondrama.vip/}"
+          echo "Using MOVIE_URL=$MOVIE_URL"
+          echo "Using DRAMA_URL=$DRAMA_URL"
+          gradle -p lk21-android assembleRelease --no-daemon --stacktrace -PmovieBaseUrl="$MOVIE_URL" -PdramaBaseUrl="$DRAMA_URL"
 
       - name: Verify APK signature with apksigner
         run: |
@@ -81,9 +89,30 @@ jobs:
           ls -lh LK21-release.apk
 
       - name: Generate update.json metadata
+        env:
+          MOVIE_BASE_URL: ${{ vars.MOVIE_BASE_URL }}
+          DRAMA_BASE_URL: ${{ vars.DRAMA_BASE_URL }}
         run: |
           python3 - <<'PY'
           import datetime, hashlib, json, os, re, subprocess
+          from urllib.parse import urlparse
+
+          def norm_url(raw: str, fallback: str) -> str:
+              s = (raw or "").strip()
+              if not s:
+                  s = fallback
+              if not s.lower().startswith(("http://", "https://")):
+                  s = "https://" + s
+              if s.lower().startswith("http://"):
+                  s = "https://" + s[7:]
+              p = urlparse(s)
+              host = (p.hostname or "").lower()
+              if not host or "." not in host:
+                  return fallback
+              path = p.path or "/"
+              if not path.endswith("/"):
+                  path += "/"
+              return f"https://{host}{path}"
 
           gradle_text = open("lk21-android/app/build.gradle.kts", encoding="utf-8").read()
           vc_match = re.search(r"versionCode\s*=\s*(\d+)", gradle_text)
@@ -104,6 +133,8 @@ jobs:
               "sha256": h.hexdigest(),
               "sizeBytes": os.path.getsize(apk_path),
               "notes": notes,
+              "movieUrl": norm_url(os.environ.get("MOVIE_BASE_URL", ""), "https://tv14.lk21official.cc/"),
+              "dramaUrl": norm_url(os.environ.get("DRAMA_BASE_URL", ""), "https://tv1.nontondrama.vip/"),
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
           }
           with open("update.json", "w", encoding="utf-8") as f:

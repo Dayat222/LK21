@@ -1,0 +1,65 @@
+name: Sync LK21 Mirror URLs
+
+on:
+  workflow_dispatch:
+    inputs:
+      movie_base_url:
+        description: "Movie base URL (kosongkan untuk memakai variabel repo MOVIE_BASE_URL)"
+        required: false
+        default: ""
+      drama_base_url:
+        description: "Drama base URL (kosongkan untuk memakai variabel repo DRAMA_BASE_URL)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  sync-mirrors:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Update mirror URLs in release update.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_MOVIE_URL: ${{ github.event.inputs.movie_base_url }}
+          INPUT_DRAMA_URL: ${{ github.event.inputs.drama_base_url }}
+          VAR_MOVIE_URL: ${{ vars.MOVIE_BASE_URL }}
+          VAR_DRAMA_URL: ${{ vars.DRAMA_BASE_URL }}
+        run: |
+          gh release download latest --repo "${{ github.repository }}" -p update.json --clobber
+          python3 - <<'PY'
+          import datetime, json, os
+          from urllib.parse import urlparse
+
+          def norm_url(raw: str, fallback: str) -> str:
+              s = (raw or "").strip()
+              if not s:
+                  s = fallback
+              if not s.lower().startswith(("http://", "https://")):
+                  s = "https://" + s
+              if s.lower().startswith("http://"):
+                  s = "https://" + s[7:]
+              p = urlparse(s)
+              host = (p.hostname or "").lower()
+              if not host or "." not in host:
+                  raise SystemExit(f"ERROR: invalid mirror URL: {raw!r}")
+              path = p.path or "/"
+              if not path.endswith("/"):
+                  path += "/"
+              return f"https://{host}{path}"
+
+          data = json.load(open("update.json", encoding="utf-8"))
+          movie_raw = os.environ.get("INPUT_MOVIE_URL", "").strip() or os.environ.get("VAR_MOVIE_URL", "").strip()
+          drama_raw = os.environ.get("INPUT_DRAMA_URL", "").strip() or os.environ.get("VAR_DRAMA_URL", "").strip()
+
+          data["movieUrl"] = norm_url(movie_raw, data.get("movieUrl") or "https://tv14.lk21official.cc/")
+          data["dramaUrl"] = norm_url(drama_raw, data.get("dramaUrl") or "https://tv1.nontondrama.vip/")
+          data["mirrorsUpdatedAt"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+          with open("update.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+          print(json.dumps(data, indent=2))
+          PY
+          gh release upload latest update.json --repo "${{ github.repository }}" --clobber

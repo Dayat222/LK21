@@ -129,10 +129,30 @@ class MainActivity : AppCompatActivity() {
 
         AppUpdater.cleanupOldApks(this)
         AppUpdater.checkForUpdate(this) { result ->
-            if (!isFinishing && !isDestroyed && result is CheckResult.Available) {
-                showUpdateSheet(result.info, result.currentVersionName)
+            if (isFinishing || isDestroyed) return@checkForUpdate
+            when (result) {
+                is CheckResult.Available -> {
+                    applySyncedMirrors(result.mirrors, reloadIfChanged = true)
+                    showUpdateSheet(result.info, result.currentVersionName)
+                }
+                is CheckResult.UpToDate -> {
+                    applySyncedMirrors(result.mirrors, reloadIfChanged = true)
+                }
+                is CheckResult.Error -> Unit
             }
         }
+    }
+
+    private fun applySyncedMirrors(mirrors: RemoteMirrors?, reloadIfChanged: Boolean): Boolean {
+        if (mirrors == null) return false
+        val changed = prefs.applyRemoteMirrors(mirrors.movieUrl, mirrors.dramaUrl)
+        if (changed) {
+            Toast.makeText(this, R.string.toast_mirrors_synced, Toast.LENGTH_SHORT).show()
+            if (reloadIfChanged) {
+                loadUrl(if (isCurrentlyOnDrama()) prefs.getDramaBaseUrl() else prefs.getMovieBaseUrl())
+            }
+        }
+        return changed
     }
 
     private fun bindViews() {
@@ -835,10 +855,16 @@ class MainActivity : AppCompatActivity() {
                 btnCheckUpdate.text = getString(R.string.settings_check_update)
                 when (result) {
                     is CheckResult.Available -> {
+                        applySyncedMirrors(result.mirrors, reloadIfChanged = true)
                         sheet.dismiss()
                         showUpdateSheet(result.info, result.currentVersionName)
                     }
                     is CheckResult.UpToDate -> {
+                        val synced = applySyncedMirrors(result.mirrors, reloadIfChanged = true)
+                        if (synced) {
+                            movieInput.setText(prefs.getMovieBaseUrl())
+                            dramaInput.setText(prefs.getDramaBaseUrl())
+                        }
                         Toast.makeText(
                             this,
                             "${getString(R.string.update_up_to_date)} (v${result.currentVersionName})",
@@ -875,11 +901,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnReset.setOnClickListener {
-            prefs.setMovieBaseUrl(AppPrefs.DEFAULT_MOVIE_URL)
-            prefs.setDramaBaseUrl(AppPrefs.DEFAULT_DRAMA_URL)
+            prefs.resetToCentralMirrors()
             prefs.setAdblockEnabled(true)
             sheet.dismiss()
-            loadUrl(AppPrefs.DEFAULT_MOVIE_URL)
+            loadUrl(prefs.getMovieBaseUrl())
         }
 
         btnSave.setOnClickListener {
@@ -888,8 +913,7 @@ class MainActivity : AppCompatActivity() {
             if (!prefs.isValidMirrorUrl(rawMovie) || !prefs.isValidMirrorUrl(rawDrama)) {
                 Toast.makeText(this, R.string.toast_invalid_url, Toast.LENGTH_SHORT).show()
             }
-            val savedMovie = prefs.setMovieBaseUrl(rawMovie)
-            val savedDrama = prefs.setDramaBaseUrl(rawDrama)
+            val (savedMovie, savedDrama) = prefs.setCustomMirrors(rawMovie, rawDrama)
             prefs.setAdblockEnabled(adblockSwitch.isChecked)
             sheet.dismiss()
             loadUrl(if (isCurrentlyOnDrama()) savedDrama else savedMovie)

@@ -12,16 +12,40 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+fun resolveMirrorUrl(propName: String, fallback: String): String {
+    var candidate = (project.findProperty(propName) as? String)?.trim().orEmpty()
+    if (candidate.isEmpty()) candidate = fallback
+    if (!candidate.startsWith("http://", ignoreCase = true) &&
+        !candidate.startsWith("https://", ignoreCase = true)
+    ) {
+        candidate = "https://$candidate"
+    }
+    if (candidate.startsWith("http://", ignoreCase = true)) {
+        candidate = "https://" + candidate.substring(7)
+    }
+    if (!candidate.endsWith("/")) candidate += "/"
+    return candidate.replace("\\", "\\\\").replace("\"", "\\\"")
+}
+
+val resolvedMovieUrl = resolveMirrorUrl("movieBaseUrl", "https://tv14.lk21official.cc/")
+val resolvedDramaUrl = resolveMirrorUrl("dramaBaseUrl", "https://tv1.nontondrama.vip/")
+
 android {
     namespace = "cc.lk21official.app"
     compileSdk = 35
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     defaultConfig {
         applicationId = "cc.lk21official.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.5.6"
+        versionCode = 16
+        versionName = "1.6.0"
+        buildConfigField("String", "DEFAULT_MOVIE_URL", "\"$resolvedMovieUrl\"")
+        buildConfigField("String", "DEFAULT_DRAMA_URL", "\"$resolvedDramaUrl\"")
     }
 
     signingConfigs {

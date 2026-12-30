@@ -6,27 +6,73 @@ import android.net.Uri
 class AppPrefs(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun getMovieBaseUrl(): String {
-        val stored = prefs.getString(KEY_MOVIE_URL, null)
-            ?: prefs.getString(KEY_LEGACY_BASE_URL, null)
-        return normalizeBaseUrl(stored) ?: DEFAULT_MOVIE_URL
-    }
+    fun isUsingCustomMirrors(): Boolean = prefs.getBoolean(KEY_CUSTOM_MIRRORS, false)
 
-    fun setMovieBaseUrl(raw: String): String {
-        val normalized = normalizeBaseUrl(raw) ?: DEFAULT_MOVIE_URL
-        prefs.edit().putString(KEY_MOVIE_URL, normalized).apply()
-        return normalized
+    fun getCentralMovieUrl(): String =
+        normalizeBaseUrl(prefs.getString(KEY_REMOTE_MOVIE_URL, null)) ?: DEFAULT_MOVIE_URL
+
+    fun getCentralDramaUrl(): String =
+        normalizeBaseUrl(prefs.getString(KEY_REMOTE_DRAMA_URL, null)) ?: DEFAULT_DRAMA_URL
+
+    fun getMovieBaseUrl(): String {
+        if (isUsingCustomMirrors()) {
+            val custom = prefs.getString(KEY_MOVIE_URL, null)
+                ?: prefs.getString(KEY_LEGACY_BASE_URL, null)
+            normalizeBaseUrl(custom)?.let { return it }
+        }
+        return getCentralMovieUrl()
     }
 
     fun getDramaBaseUrl(): String {
-        val stored = prefs.getString(KEY_DRAMA_URL, null)
-        return normalizeBaseUrl(stored) ?: DEFAULT_DRAMA_URL
+        if (isUsingCustomMirrors()) {
+            normalizeBaseUrl(prefs.getString(KEY_DRAMA_URL, null))?.let { return it }
+        }
+        return getCentralDramaUrl()
     }
 
-    fun setDramaBaseUrl(raw: String): String {
-        val normalized = normalizeBaseUrl(raw) ?: DEFAULT_DRAMA_URL
-        prefs.edit().putString(KEY_DRAMA_URL, normalized).apply()
-        return normalized
+    fun setCustomMirrors(rawMovie: String, rawDrama: String): Pair<String, String> {
+        val centralMovie = getCentralMovieUrl()
+        val centralDrama = getCentralDramaUrl()
+        val movie = normalizeBaseUrl(rawMovie) ?: centralMovie
+        val drama = normalizeBaseUrl(rawDrama) ?: centralDrama
+        val editor = prefs.edit()
+        if (movie == centralMovie && drama == centralDrama) {
+            editor.remove(KEY_MOVIE_URL)
+                .remove(KEY_DRAMA_URL)
+                .remove(KEY_LEGACY_BASE_URL)
+                .putBoolean(KEY_CUSTOM_MIRRORS, false)
+        } else {
+            editor.putString(KEY_MOVIE_URL, movie)
+                .putString(KEY_DRAMA_URL, drama)
+                .putBoolean(KEY_CUSTOM_MIRRORS, true)
+        }
+        editor.apply()
+        return movie to drama
+    }
+
+    fun resetToCentralMirrors() {
+        prefs.edit()
+            .remove(KEY_MOVIE_URL)
+            .remove(KEY_DRAMA_URL)
+            .remove(KEY_LEGACY_BASE_URL)
+            .putBoolean(KEY_CUSTOM_MIRRORS, false)
+            .apply()
+    }
+
+    fun applyRemoteMirrors(rawMovie: String?, rawDrama: String?): Boolean {
+        val prevMovie = getMovieBaseUrl()
+        val prevDrama = getDramaBaseUrl()
+        val normMovie = normalizeBaseUrl(rawMovie)
+        val normDrama = normalizeBaseUrl(rawDrama)
+        if (normMovie == null && normDrama == null) return false
+
+        val editor = prefs.edit()
+        if (normMovie != null) editor.putString(KEY_REMOTE_MOVIE_URL, normMovie)
+        if (normDrama != null) editor.putString(KEY_REMOTE_DRAMA_URL, normDrama)
+        editor.apply()
+
+        return !isUsingCustomMirrors() &&
+            (getMovieBaseUrl() != prevMovie || getDramaBaseUrl() != prevDrama)
     }
 
     fun isValidMirrorUrl(raw: String): Boolean = normalizeBaseUrl(raw) != null
@@ -38,12 +84,15 @@ class AppPrefs(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_MOVIE_URL = "https://tv14.lk21official.cc/"
-        const val DEFAULT_DRAMA_URL = "https://tv1.nontondrama.vip/"
+        val DEFAULT_MOVIE_URL: String = BuildConfig.DEFAULT_MOVIE_URL
+        val DEFAULT_DRAMA_URL: String = BuildConfig.DEFAULT_DRAMA_URL
         private const val PREFS_NAME = "lk21_prefs"
         private const val KEY_LEGACY_BASE_URL = "base_url"
         private const val KEY_MOVIE_URL = "movie_base_url"
         private const val KEY_DRAMA_URL = "drama_base_url"
+        private const val KEY_REMOTE_MOVIE_URL = "remote_movie_url"
+        private const val KEY_REMOTE_DRAMA_URL = "remote_drama_url"
+        private const val KEY_CUSTOM_MIRRORS = "custom_mirrors"
         private const val KEY_ADBLOCK_ENABLED = "adblock_enabled"
 
         fun normalizeBaseUrl(raw: String?): String? {
