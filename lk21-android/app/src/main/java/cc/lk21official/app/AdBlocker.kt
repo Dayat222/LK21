@@ -248,29 +248,63 @@ object AdBlocker {
                 (document.head || document.documentElement).appendChild(style);
             }
 
+            function normalizeAnchor(a) {
+                if (!a || !a.getAttribute) return;
+                var href = (a.getAttribute('href') || '').toLowerCase();
+                if (href.indexOf('/nontondrama') !== -1 ||
+                    href.indexOf('nontondrama') !== -1 ||
+                    href.indexOf('lk21') !== -1 ||
+                    href.indexOf('d21.team') !== -1 ||
+                    href.indexOf('drama.mu') !== -1 ||
+                    href.indexOf('dadadidi.de') !== -1 ||
+                    href.startsWith('/')) {
+                    a.setAttribute('target', '_self');
+                }
+            }
+
             function normalizeInternalLinks(root) {
                 var scope = root && root.querySelectorAll ? root : document;
+                if (scope !== document && scope.matches && scope.matches('a[target="_blank"]')) {
+                    normalizeAnchor(scope);
+                }
                 var anchors = scope.querySelectorAll('a[target="_blank"]');
                 for (var i = 0; i < anchors.length; i++) {
-                    var a = anchors[i];
-                    var href = (a.getAttribute('href') || '').toLowerCase();
-                    if (href.indexOf('/nontondrama') !== -1 ||
-                        href.indexOf('nontondrama') !== -1 ||
-                        href.indexOf('lk21') !== -1 ||
-                        href.indexOf('d21.team') !== -1 ||
-                        href.indexOf('drama.mu') !== -1 ||
-                        href.indexOf('dadadidi.de') !== -1 ||
-                        href.startsWith('/')) {
-                        a.setAttribute('target', '_self');
-                    }
+                    normalizeAnchor(anchors[i]);
                 }
             }
 
             normalizeInternalLinks(document);
 
             if (!window.__lk21LinkObserver && window.MutationObserver && document.documentElement) {
-                window.__lk21LinkObserver = new MutationObserver(function() {
-                    normalizeInternalLinks(document);
+                var linkQueue = [];
+                var linkTimer = null;
+                function flushLinks() {
+                    linkTimer = null;
+                    var batch = linkQueue;
+                    linkQueue = [];
+                    for (var k = 0; k < batch.length; k++) {
+                        var node = batch[k];
+                        if (node && node.isConnected) {
+                            normalizeInternalLinks(node);
+                        }
+                    }
+                }
+                window.__lk21LinkObserver = new MutationObserver(function(mutations) {
+                    var queued = false;
+                    for (var i = 0; i < mutations.length; i++) {
+                        var added = mutations[i].addedNodes;
+                        for (var j = 0; j < added.length; j++) {
+                            var el = added[j];
+                            if (!el || el.nodeType !== 1) continue;
+                            var tag = el.tagName;
+                            if (tag === 'IMG' || tag === 'PICTURE' || tag === 'SOURCE') continue;
+                            linkQueue.push(el);
+                            queued = true;
+                        }
+                    }
+                    if (queued && !linkTimer) {
+                        linkTimer = setTimeout(flushLinks, 300);
+                    }
                 });
                 window.__lk21LinkObserver.observe(document.documentElement, { childList: true, subtree: true });
             }
@@ -306,18 +340,24 @@ object AdBlocker {
                 (document.head || document.documentElement).appendChild(style);
             }
 
+            var BLOCK_SELECTORS = 'a[href*="bersamastopjudol"], video[src*="donasi.assetsy.de"], iframe[src*="donasi.assetsy.de"], [id*="seiklasnya"], [class*="seiklasnya"]';
+
+            function shouldRemoveNode(node) {
+                if (!node || !node.parentNode) return false;
+                if (node.closest && node.closest('#mdl-series, #mdl-pages, #mdl-share')) return false;
+                if (node.tagName === 'IFRAME') {
+                    var src = (node.getAttribute('src') || '').toLowerCase();
+                    if (src.indexOf('videonode.de') !== -1 || src.indexOf('playcdn.de') !== -1) return false;
+                }
+                return true;
+            }
+
             function removeBlockedNodes(root) {
                 var scope = root && root.querySelectorAll ? root : document;
-                var selectors = 'a[href*="bersamastopjudol"], video[src*="donasi.assetsy.de"], iframe[src*="donasi.assetsy.de"], [id*="seiklasnya"], [class*="seiklasnya"]';
-                var nodes = scope.querySelectorAll(selectors);
+                var nodes = scope.querySelectorAll(BLOCK_SELECTORS);
                 for (var i = 0; i < nodes.length; i++) {
                     var node = nodes[i];
-                    if (node.closest && node.closest('#mdl-series, #mdl-pages, #mdl-share')) continue;
-                    if (node.tagName === 'IFRAME') {
-                        var src = (node.getAttribute('src') || '').toLowerCase();
-                        if (src.indexOf('videonode.de') !== -1 || src.indexOf('playcdn.de') !== -1) continue;
-                    }
-                    if (node.parentNode) node.parentNode.removeChild(node);
+                    if (shouldRemoveNode(node)) node.parentNode.removeChild(node);
                 }
             }
 
@@ -329,8 +369,15 @@ object AdBlocker {
                         var added = mutations[i].addedNodes;
                         for (var j = 0; j < added.length; j++) {
                             var el = added[j];
-                            if (el && el.nodeType === 1) {
-                                removeBlockedNodes(el.parentNode || document);
+                            if (!el || el.nodeType !== 1) continue;
+                            var tag = el.tagName;
+                            if (tag !== 'DIV' && tag !== 'SECTION' && tag !== 'IFRAME' && tag !== 'VIDEO' && tag !== 'A') continue;
+                            if (el.matches && el.matches(BLOCK_SELECTORS) && shouldRemoveNode(el)) {
+                                el.parentNode.removeChild(el);
+                                continue;
+                            }
+                            if (el.querySelectorAll) {
+                                removeBlockedNodes(el);
                             }
                         }
                     }

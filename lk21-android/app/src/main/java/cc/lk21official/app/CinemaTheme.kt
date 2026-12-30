@@ -86,10 +86,22 @@ object CinemaTheme {
                 '/* Featured & horizontal poster rails */',
                 '.featured { padding: 12px 0 8px !important; background: #0F0F10 !important; }',
                 '.sliders {',
+                '  display: flex !important;',
                 '  gap: 12px !important;',
                 '  padding: 4px 0 8px !important;',
-                '  scroll-snap-type: x proximity !important;',
+                '  overflow-x: auto !important;',
+                '  overflow-y: hidden !important;',
+                '  scroll-behavior: auto !important;',
+                '  scroll-snap-type: none !important;',
+                '  -webkit-overflow-scrolling: touch !important;',
+                '  overscroll-behavior-x: contain !important;',
+                '  touch-action: pan-x pan-y !important;',
+                '  will-change: scroll-position !important;',
+                '  transform: translateZ(0) !important;',
+                '  scrollbar-width: none !important;',
                 '}',
+                '.sliders::-webkit-scrollbar { display: none !important; }',
+                '.slider { scroll-snap-align: none !important; margin-right: 0 !important; contain: layout style !important; }',
                 '.slider, article { background: transparent !important; border: none !important; box-shadow: none !important; }',
                 '.slider figure, article figure { margin: 0 !important; }',
                 '.poster {',
@@ -145,16 +157,24 @@ object CinemaTheme {
                 '  color: #85858B !important;',
                 '  line-height: 1.3 !important;',
                 '}',
-                '.scroll-btn {',
-                '  background: rgba(25,25,27,0.92) !important;',
-                '  color: #EDEDED !important;',
-                '  border: 1px solid rgba(237,237,237,0.12) !important;',
-                '  box-shadow: none !important;',
-                '}',
+                '.scroll-buttons, .scroll-btn { display: none !important; }',
 
                 '/* Quick filter pager chips */',
                 '.pager { margin: 16px 0 8px !important; background: transparent !important; border: none !important; }',
-                '.pager .nav { display: flex !important; gap: 8px !important; overflow-x: auto !important; padding: 2px 0 !important; border: none !important; }',
+                '.pager .nav {',
+                '  display: flex !important;',
+                '  gap: 8px !important;',
+                '  overflow-x: auto !important;',
+                '  padding: 2px 0 !important;',
+                '  border: none !important;',
+                '  scroll-behavior: auto !important;',
+                '  scroll-snap-type: none !important;',
+                '  -webkit-overflow-scrolling: touch !important;',
+                '  overscroll-behavior-x: contain !important;',
+                '  touch-action: pan-x pan-y !important;',
+                '  scrollbar-width: none !important;',
+                '}',
+                '.pager .nav::-webkit-scrollbar { display: none !important; }',
                 '.pager .nav li a, .pager .nav li button, .filter-toggle {',
                 '  background: #19191B !important;',
                 '  color: #A1A1A6 !important;',
@@ -440,24 +460,40 @@ object CinemaTheme {
                 }
             }
 
+            function normalizeAnchor(a) {
+                if (!a || !a.getAttribute) return;
+                var href = (a.getAttribute('href') || '').toLowerCase();
+                if (href.indexOf('/nontondrama') !== -1 ||
+                    href.indexOf('nontondrama') !== -1 ||
+                    href.indexOf('lk21') !== -1 ||
+                    href.indexOf('d21.team') !== -1 ||
+                    href.indexOf('drama.mu') !== -1 ||
+                    href.indexOf('dadadidi.de') !== -1 ||
+                    href.startsWith('/')) {
+                    a.setAttribute('target', '_self');
+                }
+            }
+
             function removeClutter(root) {
                 var scope = root && root.querySelectorAll ? root : document;
-                var ad = document.getElementById('adContainer');
-                if (ad && ad.parentNode) ad.parentNode.removeChild(ad);
+                if (scope === document) {
+                    var ad = document.getElementById('adContainer');
+                    if (ad && ad.parentNode) ad.parentNode.removeChild(ad);
+                } else {
+                    if (scope.id === 'adContainer' && scope.parentNode) {
+                        scope.parentNode.removeChild(scope);
+                        return;
+                    }
+                    var nestedAd = scope.querySelector('#adContainer');
+                    if (nestedAd && nestedAd.parentNode) nestedAd.parentNode.removeChild(nestedAd);
+                    if (scope.matches && scope.matches('a[target="_blank"]')) {
+                        normalizeAnchor(scope);
+                    }
+                }
 
                 var anchors = scope.querySelectorAll('a[target="_blank"]');
                 for (var i = 0; i < anchors.length; i++) {
-                    var a = anchors[i];
-                    var href = (a.getAttribute('href') || '').toLowerCase();
-                    if (href.indexOf('/nontondrama') !== -1 ||
-                        href.indexOf('nontondrama') !== -1 ||
-                        href.indexOf('lk21') !== -1 ||
-                        href.indexOf('d21.team') !== -1 ||
-                        href.indexOf('drama.mu') !== -1 ||
-                        href.indexOf('dadadidi.de') !== -1 ||
-                        href.startsWith('/')) {
-                        a.setAttribute('target', '_self');
-                    }
+                    normalizeAnchor(anchors[i]);
                 }
             }
 
@@ -465,8 +501,35 @@ object CinemaTheme {
             removeClutter(document);
 
             if (!window.__lk21UnslopObserver && window.MutationObserver && document.documentElement) {
-                window.__lk21UnslopObserver = new MutationObserver(function() {
-                    removeClutter(document);
+                var pendingNodes = [];
+                var debounceTimer = null;
+                function flushPending() {
+                    debounceTimer = null;
+                    var batch = pendingNodes;
+                    pendingNodes = [];
+                    for (var k = 0; k < batch.length; k++) {
+                        var node = batch[k];
+                        if (node && node.isConnected) {
+                            removeClutter(node);
+                        }
+                    }
+                }
+                window.__lk21UnslopObserver = new MutationObserver(function(mutations) {
+                    var queued = false;
+                    for (var i = 0; i < mutations.length; i++) {
+                        var added = mutations[i].addedNodes;
+                        for (var j = 0; j < added.length; j++) {
+                            var el = added[j];
+                            if (!el || el.nodeType !== 1) continue;
+                            var tag = el.tagName;
+                            if (tag === 'IMG' || tag === 'PICTURE' || tag === 'SOURCE') continue;
+                            pendingNodes.push(el);
+                            queued = true;
+                        }
+                    }
+                    if (queued && !debounceTimer) {
+                        debounceTimer = setTimeout(flushPending, 300);
+                    }
                 });
                 window.__lk21UnslopObserver.observe(document.documentElement, { childList: true, subtree: true });
             }
