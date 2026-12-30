@@ -22,7 +22,7 @@ data class UpdateInfo(
     val sha256: String,
     val sizeBytes: Long,
     val notes: String,
-    val apkAssetApiUrl: String
+    val apkDownloadUrl: String
 )
 
 sealed class CheckResult {
@@ -37,7 +37,6 @@ sealed class CheckResult {
         val currentVersionCode: Long
     ) : CheckResult()
 
-    data object NeedsToken : CheckResult()
     data class Error(val message: String) : CheckResult()
 }
 
@@ -48,6 +47,11 @@ object AppUpdater {
     private const val RELEASE_TAG = "latest"
     private const val UPDATE_JSON_NAME = "update.json"
     private const val APK_ASSET_NAME = "LK21-release.apk"
+
+    private const val UPDATE_JSON_URL =
+        "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$RELEASE_TAG/$UPDATE_JSON_NAME"
+    private const val APK_DOWNLOAD_URL =
+        "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$RELEASE_TAG/$APK_ASSET_NAME"
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -77,96 +81,50 @@ object AppUpdater {
 
     fun checkForUpdate(
         context: Context,
-        token: String,
         onResult: (CheckResult) -> Unit
     ) {
         val appContext = context.applicationContext
-        val cleanToken = token.trim()
         val (currentCode, currentName) = getInstalledVersion(appContext)
 
         executor.execute {
             val result = try {
-                val releaseUrl =
-                    "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/tags/$RELEASE_TAG"
                 val conn = openFollowingRedirects(
-                    urlStr = releaseUrl,
-                    token = cleanToken,
-                    accept = "application/vnd.github+json"
+                    urlStr = UPDATE_JSON_URL,
+                    accept = "application/json"
                 )
                 val code = conn.responseCode
-                if (code == 401 || code == 403 || code == 404) {
+                if (code == 404) {
                     conn.disconnect()
-                    if (cleanToken.isEmpty()) {
-                        CheckResult.NeedsToken
-                    } else {
-                        CheckResult.Error("Token tidak valid atau belum diberi izin Contents: Read-only")
-                    }
+                    CheckResult.Error("Metadata rilis belum tersedia")
                 } else if (code !in 200..299) {
                     conn.disconnect()
                     CheckResult.Error("HTTP $code dari GitHub")
                 } else {
-                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val metaBody =
+                        conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     conn.disconnect()
+                    val meta = JSONObject(metaBody)
+                    val remoteCode = meta.optLong("versionCode", 0L)
+                    val remoteName = meta.optString("versionName", "0.0.0")
+                    val sha256 = meta.optString("sha256", "").lowercase(Locale.ROOT)
+                    val sizeBytes = meta.optLong("sizeBytes", 0L)
+                    val notes = meta.optString("notes", "Pembaruan aplikasi LK21")
 
-                    val json = JSONObject(body)
-                    val assets = json.optJSONArray("assets")
-                        ?: return@execute post(onResult, CheckResult.Error("Asset rilis tidak ditemukan"))
-
-                    var metaUrl: String? = null
-                    var apkUrl: String? = null
-                    var apkSize: Long = 0L
-
-                    for (i in 0 until assets.length()) {
-                        val a = assets.getJSONObject(i)
-                        val name = a.optString("name")
-                        if (name == UPDATE_JSON_NAME) {
-                            metaUrl = a.optString("url")
-                        } else if (name == APK_ASSET_NAME) {
-                            apkUrl = a.optString("url")
-                            apkSize = a.optLong("size", 0L)
-                        }
-                    }
-
-                    if (metaUrl.isNullOrBlank() || apkUrl.isNullOrBlank()) {
-                        CheckResult.Error("Metadata update.json atau APK belum tersedia di release")
-                    } else {
-                        val metaConn = openFollowingRedirects(
-                            urlStr = metaUrl,
-                            token = cleanToken,
-                            accept = "application/octet-stream"
+                    if (remoteCode > currentCode) {
+                        CheckResult.Available(
+                            info = UpdateInfo(
+                                versionCode = remoteCode,
+                                versionName = remoteName,
+                                sha256 = sha256,
+                                sizeBytes = sizeBytes,
+                                notes = notes,
+                                apkDownloadUrl = APK_DOWNLOAD_URL
+                            ),
+                            currentVersionName = currentName,
+                            currentVersionCode = currentCode
                         )
-                        if (metaConn.responseCode !in 200..299) {
-                            val mc = metaConn.responseCode
-                            metaConn.disconnect()
-                            CheckResult.Error("Gagal membaca update.json (HTTP $mc)")
-                        } else {
-                            val metaBody =
-                                metaConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                            metaConn.disconnect()
-                            val meta = JSONObject(metaBody)
-                            val remoteCode = meta.optLong("versionCode", 0L)
-                            val remoteName = meta.optString("versionName", "0.0.0")
-                            val sha256 = meta.optString("sha256", "").lowercase(Locale.ROOT)
-                            val sizeBytes = meta.optLong("sizeBytes", apkSize)
-                            val notes = meta.optString("notes", "Pembaruan aplikasi LK21")
-
-                            if (remoteCode > currentCode) {
-                                CheckResult.Available(
-                                    info = UpdateInfo(
-                                        versionCode = remoteCode,
-                                        versionName = remoteName,
-                                        sha256 = sha256,
-                                        sizeBytes = sizeBytes,
-                                        notes = notes,
-                                        apkAssetApiUrl = apkUrl
-                                    ),
-                                    currentVersionName = currentName,
-                                    currentVersionCode = currentCode
-                                )
-                            } else {
-                                CheckResult.UpToDate(currentName, currentCode)
-                            }
-                        }
+                    } else {
+                        CheckResult.UpToDate(currentName, currentCode)
                     }
                 }
             } catch (e: Exception) {
@@ -180,12 +138,10 @@ object AppUpdater {
     fun downloadApk(
         context: Context,
         info: UpdateInfo,
-        token: String,
         onProgress: (percent: Int, downloaded: Long, total: Long) -> Unit,
         onComplete: (Result<File>) -> Unit
     ) {
         val appContext = context.applicationContext
-        val cleanToken = token.trim()
 
         executor.execute {
             val dir = File(appContext.cacheDir, "updates").apply { mkdirs() }
@@ -196,8 +152,7 @@ object AppUpdater {
             var conn: HttpURLConnection? = null
             try {
                 conn = openFollowingRedirects(
-                    urlStr = info.apkAssetApiUrl,
-                    token = cleanToken,
+                    urlStr = info.apkDownloadUrl,
                     accept = "application/octet-stream"
                 )
                 if (conn.responseCode !in 200..299) {
@@ -277,28 +232,21 @@ object AppUpdater {
 
     private fun openFollowingRedirects(
         urlStr: String,
-        token: String,
         accept: String
     ): HttpURLConnection {
         var currentUrl = urlStr
         var redirects = 0
         while (redirects < 6) {
             val url = URL(currentUrl)
-            val host = (url.host ?: "").lowercase(Locale.ROOT)
-            val isGithubHost = host == "api.github.com" || host == "github.com"
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 30000
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("Accept", accept)
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Pragma", "no-cache")
                 setRequestProperty("User-Agent", "LK21-Android-Updater")
-                if (isGithubHost) {
-                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                    if (token.isNotBlank()) {
-                        setRequestProperty("Authorization", "Bearer $token")
-                    }
-                }
             }
             val code = conn.responseCode
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {

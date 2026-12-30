@@ -47,6 +47,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
@@ -123,12 +124,9 @@ class MainActivity : AppCompatActivity() {
         syncHeaderNavState()
 
         AppUpdater.cleanupOldApks(this)
-        val savedToken = prefs.getGithubToken()
-        if (savedToken.isNotBlank()) {
-            AppUpdater.checkForUpdate(this, savedToken) { result ->
-                if (!isFinishing && !isDestroyed && result is CheckResult.Available) {
-                    showUpdateSheet(result.info, result.currentVersionName)
-                }
+        AppUpdater.checkForUpdate(this) { result ->
+            if (!isFinishing && !isDestroyed && result is CheckResult.Available) {
+                showUpdateSheet(result.info, result.currentVersionName)
             }
         }
     }
@@ -797,7 +795,6 @@ class MainActivity : AppCompatActivity() {
 
         val movieInput = view.findViewById<EditText>(R.id.etMovieMirror)
         val dramaInput = view.findViewById<EditText>(R.id.etDramaMirror)
-        val tokenInput = view.findViewById<EditText>(R.id.etGithubToken)
         val tvAppVersion = view.findViewById<TextView>(R.id.tvAppVersion)
         val btnCheckUpdate = view.findViewById<MaterialButton>(R.id.btnSheetCheckUpdate)
         val adblockSwitch = view.findViewById<SwitchMaterial>(R.id.swAdblock)
@@ -808,18 +805,15 @@ class MainActivity : AppCompatActivity() {
 
         movieInput.setText(prefs.getMovieBaseUrl())
         dramaInput.setText(prefs.getDramaBaseUrl())
-        tokenInput.setText(prefs.getGithubToken())
         adblockSwitch.isChecked = prefs.isAdblockEnabled()
 
         val (curCode, curName) = AppUpdater.getInstalledVersion(this)
         tvAppVersion.text = "v$curName ($curCode)"
 
         btnCheckUpdate.setOnClickListener {
-            val token = tokenInput.text?.toString().orEmpty().trim()
-            prefs.setGithubToken(token)
             btnCheckUpdate.isEnabled = false
             btnCheckUpdate.text = getString(R.string.settings_checking_update)
-            AppUpdater.checkForUpdate(this, token) { result ->
+            AppUpdater.checkForUpdate(this) { result ->
                 btnCheckUpdate.isEnabled = true
                 btnCheckUpdate.text = getString(R.string.settings_check_update)
                 when (result) {
@@ -833,9 +827,6 @@ class MainActivity : AppCompatActivity() {
                             "${getString(R.string.update_up_to_date)} (v${result.currentVersionName})",
                             Toast.LENGTH_SHORT
                         ).show()
-                    }
-                    CheckResult.NeedsToken -> {
-                        Toast.makeText(this, R.string.update_needs_token, Toast.LENGTH_LONG).show()
                     }
                     is CheckResult.Error -> {
                         Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
@@ -882,13 +873,14 @@ class MainActivity : AppCompatActivity() {
             }
             val savedMovie = prefs.setMovieBaseUrl(rawMovie)
             val savedDrama = prefs.setDramaBaseUrl(rawDrama)
-            prefs.setGithubToken(tokenInput.text?.toString().orEmpty())
             prefs.setAdblockEnabled(adblockSwitch.isChecked)
             sheet.dismiss()
             loadUrl(if (isCurrentlyOnDrama()) savedDrama else savedMovie)
         }
 
         sheet.setContentView(view)
+        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        sheet.behavior.skipCollapsed = true
         sheet.show()
     }
 
@@ -921,7 +913,6 @@ class MainActivity : AppCompatActivity() {
             AppUpdater.downloadApk(
                 context = this,
                 info = info,
-                token = prefs.getGithubToken(),
                 onProgress = { pct, downloaded, total ->
                     if (pct >= 0) {
                         pb.isIndeterminate = false
