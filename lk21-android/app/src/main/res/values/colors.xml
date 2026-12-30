@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="lk_primary">#A70836</color>
-    <color name="lk_primary_dark">#7E0628</color>
-    <color name="lk_accent_rose">#F43F6E</color>
-    <color name="lk_accent_rose_bg">#29F43F6E</color>
-    <color name="lk_surface">#0F0F12</color>
-    <color name="lk_nav_bg">#141418</color>
-    <color name="lk_toolbar">#18181D</color>
-    <color name="lk_dialog_bg">#1E1E26</color>
-    <color name="lk_border">#343440</color>
-    <color name="lk_text_primary">#F5F5F7</color>
-    <color name="lk_text_secondary">#B4B4C2</color>
-    <color name="lk_accent_green">#22C55E</color>
-    <color name="lk_accent_muted">#7A7A86</color>
+    <color name="lk_bg_deep">#0F0F10</color>
+    <color name="lk_bg_page">#141415</color>
+    <color name="lk_bg_card">#19191B</color>
+    <color name="lk_bg_raised">#232325</color>
+    <color name="lk_hairline">#14EDEDED</color>
+    <color name="lk_border_strong">#24EDEDED</color>
+    <color name="lk_text_primary">#EDEDED</color>
+    <color name="lk_text_secondary">#A1A1A6</color>
+    <color name="lk_text_muted">#85858B</color>
+    <color name="lk_accent">#E11D48</color>
+    <color name="lk_accent_soft">#24E11D48</color>
+    <color name="lk_positive">#4CC38A</color>
+    <color name="lk_negative">#E5484D</color>
 </resources>

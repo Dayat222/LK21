@@ -1,18 +1,22 @@
 package cc.lk21official.app
 
 import android.annotation.SuppressLint
-import android.content.DialogInterface
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -23,6 +27,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -35,8 +40,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.switchmaterial.SwitchMaterial
 import java.util.Locale
 
@@ -51,6 +58,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomNav: BottomNavigationView
     private lateinit var errorOverlay: LinearLayout
     private lateinit var tvErrorMessage: TextView
+    private lateinit var btnBack: ImageButton
+    private lateinit var brandGroup: LinearLayout
+    private lateinit var etSearch: EditText
+    private lateinit var btnClearSearch: ImageButton
+    private lateinit var btnBrowse: ImageButton
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -66,7 +78,8 @@ class MainActivity : AppCompatActivity() {
         prefs = AppPrefs(this)
         bindViews()
         applyEdgeToEdgeInsets()
-        setupControls()
+        setupAppHeader()
+        setupBottomNav()
         setupWebView()
         setupBackNavigation()
 
@@ -76,6 +89,7 @@ class MainActivity : AppCompatActivity() {
             loadUrl(prefs.getMovieBaseUrl())
         }
         syncBottomNavTab(webView.url ?: prefs.getMovieBaseUrl())
+        syncHeaderNavState()
     }
 
     private fun bindViews() {
@@ -87,6 +101,11 @@ class MainActivity : AppCompatActivity() {
         bottomNav = findViewById(R.id.bottomNav)
         errorOverlay = findViewById(R.id.errorOverlay)
         tvErrorMessage = findViewById(R.id.tvErrorMessage)
+        btnBack = findViewById(R.id.btnBack)
+        brandGroup = findViewById(R.id.brandGroup)
+        etSearch = findViewById(R.id.etSearch)
+        btnClearSearch = findViewById(R.id.btnClearSearch)
+        btnBrowse = findViewById(R.id.btnBrowse)
     }
 
     private fun applyEdgeToEdgeInsets() {
@@ -104,9 +123,61 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupControls() {
+    private fun setupAppHeader() {
+        btnBack.setOnClickListener {
+            onBackPressedDispatcher.onBackPressed()
+        }
+
+        brandGroup.setOnClickListener {
+            loadUrl(activeSectionBaseUrl())
+        }
+
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                btnClearSearch.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+
+        etSearch.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                submitSearch(etSearch.text?.toString().orEmpty())
+                true
+            } else {
+                false
+            }
+        }
+
+        btnClearSearch.setOnClickListener {
+            etSearch.text?.clear()
+            etSearch.requestFocus()
+        }
+
+        btnBrowse.setOnClickListener {
+            hideKeyboard()
+            showBrowseSheet()
+        }
+    }
+
+    private fun submitSearch(rawQuery: String) {
+        val query = rawQuery.trim()
+        if (query.isEmpty()) return
+        hideKeyboard()
+        etSearch.clearFocus()
+        val encoded = Uri.encode(query)
+        loadUrl("${activeSectionBaseUrl()}search?s=$encoded")
+    }
+
+    private fun hideKeyboard() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(etSearch.windowToken, 0)
+    }
+
+    private fun setupBottomNav() {
         bottomNav.setOnItemSelectedListener { item ->
             if (suppressNavSelection) return@setOnItemSelectedListener true
+            hideKeyboard()
             when (item.itemId) {
                 R.id.nav_movie -> {
                     loadUrl(prefs.getMovieBaseUrl())
@@ -117,16 +188,11 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 R.id.nav_popular -> {
-                    val base = if (isCurrentlyOnDrama()) {
-                        prefs.getDramaBaseUrl()
-                    } else {
-                        prefs.getMovieBaseUrl()
-                    }
-                    loadUrl("${base}populer")
+                    loadUrl("${activeSectionBaseUrl()}populer")
                     true
                 }
                 R.id.nav_settings -> {
-                    showSettingsDialog()
+                    showSettingsSheet()
                     false
                 }
                 else -> false
@@ -144,11 +210,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<MaterialButton>(R.id.btnChangeMirror).setOnClickListener {
-            showSettingsDialog()
+            showSettingsSheet()
         }
 
-        swipeRefresh.setColorSchemeResources(R.color.lk_accent_rose)
-        swipeRefresh.setProgressBackgroundColorSchemeResource(R.color.lk_dialog_bg)
+        swipeRefresh.setColorSchemeResources(R.color.lk_accent)
+        swipeRefresh.setProgressBackgroundColorSchemeResource(R.color.lk_bg_card)
         swipeRefresh.setOnChildScrollUpCallback { _, _ ->
             webView.scrollY > 0 || customView != null
         }
@@ -160,6 +226,8 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
+        webView.setBackgroundColor(Color.parseColor("#141415"))
+
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
@@ -203,6 +271,11 @@ class MainActivity : AppCompatActivity() {
                     hideCustomView()
                     return
                 }
+                if (etSearch.hasFocus()) {
+                    etSearch.clearFocus()
+                    hideKeyboard()
+                    return
+                }
                 if (webView.canGoBack()) {
                     hideError()
                     webView.goBack()
@@ -242,6 +315,16 @@ class MainActivity : AppCompatActivity() {
     private fun isCurrentlyOnDrama(): Boolean {
         val currentHost = webView.url?.let { Uri.parse(it).host } ?: return false
         return AdBlocker.isDramaHost(currentHost, dramaMirrorHost())
+    }
+
+    private fun activeSectionBaseUrl(): String {
+        return if (isCurrentlyOnDrama()) prefs.getDramaBaseUrl() else prefs.getMovieBaseUrl()
+    }
+
+    private fun syncHeaderNavState() {
+        val canBack = webView.canGoBack()
+        btnBack.visibility = if (canBack) View.VISIBLE else View.GONE
+        brandGroup.visibility = if (canBack) View.GONE else View.VISIBLE
     }
 
     private fun syncBottomNavTab(url: String?) {
@@ -343,153 +426,165 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun showSettingsDialog() {
+    private fun injectThemeAndAdblock(view: WebView?) {
+        if (view == null) return
+        view.evaluateJavascript(CinemaTheme.UNSLOP_THEME_JS, null)
+        if (prefs.isAdblockEnabled()) {
+            view.evaluateJavascript(AdBlocker.ADBLOCK_INJECT_JS, null)
+        }
+    }
+
+    private fun showBrowseSheet() {
+        val sheet = BottomSheetDialog(this, R.style.Theme_LK21_BottomSheet)
+        val view = LayoutInflater.from(this).inflate(R.layout.sheet_browse, null)
+        val base = activeSectionBaseUrl()
+
+        val categories = listOf(
+            "Terbaru" to "latest",
+            "Top rating" to "rating",
+            "Rekomendasi" to "rekomendasi-film-pintar",
+            "Terpopuler" to "populer"
+        )
+        val genres = listOf(
+            "Action" to "genre/action",
+            "Drama" to "genre/drama",
+            "Comedy" to "genre/comedy",
+            "Horror" to "genre/horror",
+            "Sci-Fi" to "genre/sci-fi",
+            "Romance" to "genre/romance",
+            "Thriller" to "genre/thriller",
+            "Animation" to "genre/animation",
+            "Mystery" to "genre/mystery",
+            "Fantasy" to "genre/fantasy"
+        )
+        val countries = listOf(
+            "Korea" to "country/south-korea",
+            "Jepang" to "country/japan",
+            "Cina" to "country/china",
+            "Barat" to "country/usa",
+            "India" to "country/india",
+            "Thailand" to "country/thailand"
+        )
+        val years = listOf(
+            "2026" to "year/2026",
+            "2025" to "year/2025",
+            "2024" to "year/2024",
+            "2023" to "year/2023"
+        )
+
+        populateChipGroup(view.findViewById(R.id.chipGroupCategory), categories) { path ->
+            sheet.dismiss()
+            loadUrl("$base$path")
+        }
+        populateChipGroup(view.findViewById(R.id.chipGroupGenre), genres) { path ->
+            sheet.dismiss()
+            loadUrl("$base$path")
+        }
+        populateChipGroup(view.findViewById(R.id.chipGroupCountry), countries) { path ->
+            sheet.dismiss()
+            loadUrl("$base$path")
+        }
+        populateChipGroup(view.findViewById(R.id.chipGroupYear), years) { path ->
+            sheet.dismiss()
+            loadUrl("$base$path")
+        }
+
+        sheet.setContentView(view)
+        sheet.show()
+    }
+
+    private fun populateChipGroup(
+        group: ChipGroup,
+        items: List<Pair<String, String>>,
+        onSelect: (String) -> Unit
+    ) {
+        val bg = getColor(R.color.lk_bg_raised)
+        val stroke = getColor(R.color.lk_hairline)
+        val textCol = getColor(R.color.lk_text_primary)
         val density = resources.displayMetrics.density
-        val padH = (22 * density).toInt()
-        val padTop = (12 * density).toInt()
-        val gap = (10 * density).toInt()
-        val roseColor = getColor(R.color.lk_accent_rose)
-        val lightText = getColor(R.color.lk_text_primary)
-        val secondaryText = getColor(R.color.lk_text_secondary)
-        val borderColor = getColor(R.color.lk_border)
 
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padH, padTop, padH, gap / 2)
-        }
-
-        val movieLabel = TextView(this).apply {
-            text = getString(R.string.settings_movie_label)
-            textSize = 12f
-            setTextColor(secondaryText)
-        }
-        container.addView(movieLabel)
-
-        val movieInput = EditText(this).apply {
-            hint = getString(R.string.settings_movie_hint)
-            setText(prefs.getMovieBaseUrl())
-            setSingleLine(true)
-            textSize = 14f
-            setTextColor(lightText)
-            setHintTextColor(getColor(R.color.lk_accent_muted))
-            backgroundTintList = ColorStateList.valueOf(roseColor)
-        }
-        container.addView(movieInput)
-
-        val dramaLabel = TextView(this).apply {
-            text = getString(R.string.settings_drama_label)
-            textSize = 12f
-            setTextColor(secondaryText)
-            setPadding(0, gap, 0, 0)
-        }
-        container.addView(dramaLabel)
-
-        val dramaInput = EditText(this).apply {
-            hint = getString(R.string.settings_drama_hint)
-            setText(prefs.getDramaBaseUrl())
-            setSingleLine(true)
-            textSize = 14f
-            setTextColor(lightText)
-            setHintTextColor(getColor(R.color.lk_accent_muted))
-            backgroundTintList = ColorStateList.valueOf(roseColor)
-        }
-        container.addView(dramaInput)
-
-        val adblockSwitch = SwitchMaterial(this).apply {
-            text = getString(R.string.settings_adblock_label)
-            isChecked = prefs.isAdblockEnabled()
-            setTextColor(lightText)
-            textSize = 14f
-            setPadding(0, gap, 0, gap)
-            thumbTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(roseColor, Color.parseColor("#B4B4C2"))
-            )
-            trackTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(Color.parseColor("#66F43F6E"), Color.parseColor("#3A3A47"))
-            )
-        }
-        container.addView(adblockSwitch)
-
-        val actionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        }
-
-        val reloadBtn = MaterialButton(
-            this,
-            null,
-            com.google.android.material.R.attr.materialButtonOutlinedStyle
-        ).apply {
-            text = getString(R.string.settings_reload)
-            setTextColor(lightText)
-            strokeColor = ColorStateList.valueOf(borderColor)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = (6 * density).toInt()
+        for ((label, path) in items) {
+            val chip = Chip(this).apply {
+                text = label
+                isCheckable = false
+                setChipBackgroundColorResource(R.color.lk_bg_raised)
+                setChipStrokeColorResource(R.color.lk_hairline)
+                chipStrokeWidth = 1f * density
+                chipCornerRadius = 8f * density
+                chipMinHeight = 36f * density
+                setEnsureMinTouchTargetSize(false)
+                setTextColor(textCol)
+                textSize = 13f
+                setOnClickListener { onSelect(path) }
             }
+            chip.chipBackgroundColor = android.content.res.ColorStateList.valueOf(bg)
+            chip.chipStrokeColor = android.content.res.ColorStateList.valueOf(stroke)
+            group.addView(chip)
         }
+    }
 
-        val clearBtn = MaterialButton(
-            this,
-            null,
-            com.google.android.material.R.attr.materialButtonOutlinedStyle
-        ).apply {
-            text = getString(R.string.settings_clear_cache)
-            setTextColor(lightText)
-            strokeColor = ColorStateList.valueOf(borderColor)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = (6 * density).toInt()
-            }
-            setOnClickListener {
-                webView.clearCache(true)
-                CookieManager.getInstance().removeAllCookies(null)
-                CookieManager.getInstance().flush()
-                Toast.makeText(this@MainActivity, R.string.toast_cache_cleared, Toast.LENGTH_SHORT)
-                    .show()
-            }
-        }
+    private fun showSettingsSheet() {
+        val sheet = BottomSheetDialog(this, R.style.Theme_LK21_BottomSheet)
+        val view = LayoutInflater.from(this).inflate(R.layout.sheet_settings, null)
 
-        actionRow.addView(reloadBtn)
-        actionRow.addView(clearBtn)
-        container.addView(actionRow)
+        val movieInput = view.findViewById<EditText>(R.id.etMovieMirror)
+        val dramaInput = view.findViewById<EditText>(R.id.etDramaMirror)
+        val adblockSwitch = view.findViewById<SwitchMaterial>(R.id.swAdblock)
+        val btnReload = view.findViewById<MaterialButton>(R.id.btnSheetReload)
+        val btnClear = view.findViewById<MaterialButton>(R.id.btnSheetClearCache)
+        val btnReset = view.findViewById<MaterialButton>(R.id.btnSheetReset)
+        val btnSave = view.findViewById<MaterialButton>(R.id.btnSheetSave)
 
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_title)
-            .setView(container)
-            .setNeutralButton(R.string.settings_reset_default) { _, _ ->
-                prefs.setMovieBaseUrl(AppPrefs.DEFAULT_MOVIE_URL)
-                prefs.setDramaBaseUrl(AppPrefs.DEFAULT_DRAMA_URL)
-                prefs.setAdblockEnabled(true)
-                loadUrl(AppPrefs.DEFAULT_MOVIE_URL)
-            }
-            .setNegativeButton(R.string.settings_cancel, null)
-            .setPositiveButton(R.string.settings_save) { _, _ ->
-                val rawMovie = movieInput.text?.toString().orEmpty()
-                val rawDrama = dramaInput.text?.toString().orEmpty()
-                if (!prefs.isValidMirrorUrl(rawMovie) || !prefs.isValidMirrorUrl(rawDrama)) {
-                    Toast.makeText(this, R.string.toast_invalid_url, Toast.LENGTH_SHORT).show()
-                }
-                val savedMovie = prefs.setMovieBaseUrl(rawMovie)
-                val savedDrama = prefs.setDramaBaseUrl(rawDrama)
-                prefs.setAdblockEnabled(adblockSwitch.isChecked)
-                loadUrl(if (isCurrentlyOnDrama()) savedDrama else savedMovie)
-            }
-            .create()
+        movieInput.setText(prefs.getMovieBaseUrl())
+        dramaInput.setText(prefs.getDramaBaseUrl())
+        adblockSwitch.isChecked = prefs.isAdblockEnabled()
 
-        reloadBtn.setOnClickListener {
-            dialog.dismiss()
+        val rose = getColor(R.color.lk_accent)
+        adblockSwitch.thumbTintList = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(rose, Color.parseColor("#A1A1A6"))
+        )
+        adblockSwitch.trackTintList = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(Color.parseColor("#52E11D48"), Color.parseColor("#2E2E35"))
+        )
+
+        btnReload.setOnClickListener {
+            sheet.dismiss()
             hideError()
             webView.reload()
         }
 
-        dialog.show()
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.setTextColor(roseColor)
-        dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#D4D4DD"))
-        dialog.getButton(DialogInterface.BUTTON_NEUTRAL)?.setTextColor(Color.parseColor("#D4D4DD"))
+        btnClear.setOnClickListener {
+            webView.clearCache(true)
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            Toast.makeText(this, R.string.toast_cache_cleared, Toast.LENGTH_SHORT).show()
+        }
+
+        btnReset.setOnClickListener {
+            prefs.setMovieBaseUrl(AppPrefs.DEFAULT_MOVIE_URL)
+            prefs.setDramaBaseUrl(AppPrefs.DEFAULT_DRAMA_URL)
+            prefs.setAdblockEnabled(true)
+            sheet.dismiss()
+            loadUrl(AppPrefs.DEFAULT_MOVIE_URL)
+        }
+
+        btnSave.setOnClickListener {
+            val rawMovie = movieInput.text?.toString().orEmpty()
+            val rawDrama = dramaInput.text?.toString().orEmpty()
+            if (!prefs.isValidMirrorUrl(rawMovie) || !prefs.isValidMirrorUrl(rawDrama)) {
+                Toast.makeText(this, R.string.toast_invalid_url, Toast.LENGTH_SHORT).show()
+            }
+            val savedMovie = prefs.setMovieBaseUrl(rawMovie)
+            val savedDrama = prefs.setDramaBaseUrl(rawDrama)
+            prefs.setAdblockEnabled(adblockSwitch.isChecked)
+            sheet.dismiss()
+            loadUrl(if (isCurrentlyOnDrama()) savedDrama else savedMovie)
+        }
+
+        sheet.setContentView(view)
+        sheet.show()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -589,7 +684,13 @@ class MainActivity : AppCompatActivity() {
             }
             hideError()
             syncBottomNavTab(url)
+            syncHeaderNavState()
             progressBar.visibility = View.VISIBLE
+        }
+
+        override fun onPageCommitVisible(view: WebView?, url: String?) {
+            super.onPageCommitVisible(view, url)
+            injectThemeAndAdblock(view)
         }
 
         override fun onPageFinished(view: WebView?, url: String?) {
@@ -597,10 +698,8 @@ class MainActivity : AppCompatActivity() {
             swipeRefresh.isRefreshing = false
             progressBar.visibility = View.GONE
             syncBottomNavTab(url)
-            view?.evaluateJavascript(AdBlocker.UNIFIED_APP_CSS_JS, null)
-            if (prefs.isAdblockEnabled()) {
-                view?.evaluateJavascript(AdBlocker.ADBLOCK_INJECT_JS, null)
-            }
+            syncHeaderNavState()
+            injectThemeAndAdblock(view)
         }
 
         override fun onReceivedError(

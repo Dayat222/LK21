@@ -1,18 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.LK21" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">@color/lk_accent_rose</item>
-        <item name="colorPrimaryVariant">@color/lk_primary_dark</item>
-        <item name="colorSecondary">@color/lk_accent_rose</item>
-        <item name="colorSurface">@color/lk_dialog_bg</item>
+        <item name="colorPrimary">@color/lk_accent</item>
+        <item name="colorSecondary">@color/lk_accent</item>
+        <item name="colorSurface">@color/lk_bg_card</item>
         <item name="colorOnSurface">@color/lk_text_primary</item>
-        <item name="android:windowBackground">@color/lk_surface</item>
-        <item name="android:statusBarColor">@color/lk_nav_bg</item>
-        <item name="android:navigationBarColor">@color/lk_nav_bg</item>
+        <item name="colorOnSurfaceVariant">@color/lk_text_secondary</item>
+        <item name="android:windowBackground">@color/lk_bg_deep</item>
+        <item name="android:statusBarColor">@color/lk_bg_deep</item>
+        <item name="android:navigationBarColor">@color/lk_bg_deep</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="Widget.LK21.BottomNavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
-        <item name="android:color">@color/lk_accent_rose_bg</item>
+        <item name="android:color">@color/lk_accent_soft</item>
+    </style>
+
+    <style name="Theme.LK21.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.LK21.BottomSheet.Modal</item>
+        <item name="android:navigationBarColor">@color/lk_bg_card</item>
+    </style>
+
+    <style name="Widget.LK21.BottomSheet.Modal" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="android:background">@android:color/transparent</item>
+        <item name="backgroundTint">@android:color/transparent</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+
+    <style name="Widget.LK21.Chip" parent="Widget.Material3.Chip.Assist">
+        <item name="chipBackgroundColor">@color/lk_bg_raised</item>
+        <item name="chipStrokeColor">@color/lk_hairline</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="chipCornerRadius">8dp</item>
+        <item name="android:textColor">@color/lk_text_primary</item>
+        <item name="android:textSize">13sp</item>
+        <item name="ensureMinTouchTargetSize">false</item>
+        <item name="chipMinHeight">36dp</item>
     </style>
 </resources>

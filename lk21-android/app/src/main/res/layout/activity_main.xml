@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/lk_nav_bg">
+    android:background="@color/lk_bg_deep">
 
     <LinearLayout
         android:id="@+id/mainContainer"
@@ -11,14 +11,126 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
+        <LinearLayout
+            android:id="@+id/appHeader"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:background="@color/lk_bg_deep"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp">
+
+            <ImageButton
+                android:id="@+id/btnBack"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_back"
+                android:padding="6dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_back"
+                android:visibility="gone"
+                app:tint="@color/lk_text_primary" />
+
+            <LinearLayout
+                android:id="@+id/brandGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingEnd="4dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.02"
+                    android:text="@string/app_name"
+                    android:textColor="@color/lk_text_primary"
+                    android:textSize="17sp" />
+
+                <View
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginBottom="6dp"
+                    android:background="@drawable/bg_dot_accent" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_search_bar"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_search"
+                    app:tint="@color/lk_text_muted" />
+
+                <EditText
+                    android:id="@+id/etSearch"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:hint="@string/search_hint"
+                    android:imeOptions="actionSearch"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:singleLine="true"
+                    android:textColor="@color/lk_text_primary"
+                    android:textColorHint="@color/lk_text_muted"
+                    android:textSize="14sp" />
+
+                <ImageButton
+                    android:id="@+id/btnClearSearch"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_clear_search"
+                    android:padding="6dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_close"
+                    android:visibility="gone"
+                    app:tint="@color/lk_text_muted" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnBrowse"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_browse"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_tune"
+                app:tint="@color/lk_text_secondary" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/lk_hairline" />
+
         <ProgressBar
             android:id="@+id/progressBar"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
             android:layout_height="2dp"
             android:max="100"
-            android:progressBackgroundTint="@color/lk_nav_bg"
-            android:progressTint="@color/lk_accent_rose"
+            android:progressBackgroundTint="@color/lk_bg_deep"
+            android:progressTint="@color/lk_accent"
             android:visibility="gone" />
 
         <FrameLayout
@@ -36,26 +148,26 @@
                     android:id="@+id/webView"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:background="@color/lk_surface" />
+                    android:background="@color/lk_bg_page" />
             </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
             <LinearLayout
                 android:id="@+id/errorOverlay"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@color/lk_surface"
+                android:background="@color/lk_bg_page"
                 android:gravity="center"
                 android:orientation="vertical"
-                android:padding="28dp"
+                android:padding="24dp"
                 android:visibility="gone">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
                     android:text="@string/error_title"
                     android:textColor="@color/lk_text_primary"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
+                    android:textSize="18sp" />
 
                 <TextView
                     android:id="@+id/tvErrorMessage"
@@ -70,23 +182,36 @@
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="20dp"
+                    android:layout_marginTop="24dp"
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRetry"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="10dp"
-                        android:text="@string/action_retry" />
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="12dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="@string/action_retry"
+                        android:textAllCaps="false"
+                        android:textColor="@color/lk_bg_deep"
+                        app:backgroundTint="@color/lk_text_primary"
+                        app:cornerRadius="10dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnChangeMirror"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_height="44dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
                         android:text="@string/action_change_mirror"
-                        android:textColor="@color/lk_text_primary" />
+                        android:textAllCaps="false"
+                        android:textColor="@color/lk_text_primary"
+                        app:backgroundTint="@color/lk_bg_raised"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/lk_hairline"
+                        app:strokeWidth="1dp" />
                 </LinearLayout>
             </LinearLayout>
         </FrameLayout>
@@ -94,16 +219,16 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#23232C" />
+            android:background="@color/lk_hairline" />
 
         <com.google.android.material.bottomnavigation.BottomNavigationView
             android:id="@+id/bottomNav"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@color/lk_nav_bg"
+            android:background="@color/lk_bg_deep"
             app:elevation="0dp"
             app:itemActiveIndicatorStyle="@style/Widget.LK21.BottomNavIndicator"
-            app:itemIconSize="22dp"
+            app:itemIconSize="20dp"
             app:itemIconTint="@color/bottom_nav_tint"
             app:itemTextColor="@color/bottom_nav_tint"
             app:labelVisibilityMode="labeled"
