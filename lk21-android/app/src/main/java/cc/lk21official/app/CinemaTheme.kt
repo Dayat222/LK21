@@ -720,7 +720,41 @@ object CinemaTheme {
                 '  border: 1px solid rgba(237,237,237,0.10) !important;',
                 '  border-radius: 8px !important;',
                 '}',
-                '.pagination .current, .pagination .active { background: #E11D48 !important; color: #FFFFFF !important; border-color: #E11D48 !important; }',
+                '.pagination-wrapper, nav.pagination-wrapper, ul.pagination {',
+                '  display: none !important;',
+                '}',
+                '#lk21-infinite-status {',
+                '  display: flex;',
+                '  align-items: center;',
+                '  justify-content: center;',
+                '  gap: 8px;',
+                '  width: 100%;',
+                '  min-height: 24px;',
+                '  padding: 20px 0 8px;',
+                '  color: #85858B;',
+                '  font-size: 12.5px;',
+                '  box-sizing: border-box;',
+                '}',
+                '.lk21-inf-spinner {',
+                '  width: 18px;',
+                '  height: 18px;',
+                '  border: 2px solid rgba(237,237,237,0.14);',
+                '  border-top-color: #E11D48;',
+                '  border-radius: 50%;',
+                '  animation: lk21Spin 0.75s linear infinite;',
+                '  flex-shrink: 0;',
+                '}',
+                '@keyframes lk21Spin { to { transform: rotate(360deg); } }',
+                '.lk21-inf-retry {',
+                '  background: #232325;',
+                '  color: #EDEDED;',
+                '  border: 1px solid rgba(237,237,237,0.12);',
+                '  border-radius: 999px;',
+                '  padding: 8px 16px;',
+                '  font-size: 12.5px;',
+                '  font-weight: 500;',
+                '  cursor: pointer;',
+                '}',
                 '.btn-primary, button[type="submit"], .filter-box .btn {',
                 '  background: #EDEDED !important;',
                 '  color: #0F0F10 !important;',
@@ -922,6 +956,434 @@ object CinemaTheme {
                 document.addEventListener('scroll', syncTopState, { passive: true, capture: true });
                 syncTopState();
             }
+            function promoteLazyImages(el) {
+                if (!el || !el.querySelectorAll) return;
+                var sources = el.querySelectorAll('source[data-srcset]');
+                for (var i = 0; i < sources.length; i++) {
+                    var ds = sources[i].getAttribute('data-srcset');
+                    if (ds) {
+                        sources[i].setAttribute('srcset', ds);
+                        sources[i].removeAttribute('data-srcset');
+                    }
+                }
+                var imgs = el.querySelectorAll('img');
+                for (var j = 0; j < imgs.length; j++) {
+                    var img = imgs[j];
+                    var ids = img.getAttribute('data-srcset');
+                    if (ids) {
+                        img.setAttribute('srcset', ids);
+                        img.removeAttribute('data-srcset');
+                    }
+                    var id = img.getAttribute('data-src');
+                    if (id) {
+                        img.setAttribute('src', id);
+                        img.removeAttribute('data-src');
+                    }
+                    img.setAttribute('loading', 'lazy');
+                    img.setAttribute('decoding', 'async');
+                    if (img.classList) img.classList.remove('lazyload');
+                }
+            }
+
+            function createInfiniteStatus(afterEl) {
+                var existingBar = document.getElementById('lk21-infinite-status');
+                if (existingBar && existingBar.parentNode) {
+                    existingBar.parentNode.removeChild(existingBar);
+                }
+                var bar = document.createElement('div');
+                bar.id = 'lk21-infinite-status';
+                afterEl.parentNode.insertBefore(bar, afterEl.nextSibling);
+                return {
+                    el: bar,
+                    setIdle: function() {
+                        bar.innerHTML = '';
+                    },
+                    setLoading: function(label) {
+                        bar.innerHTML = '';
+                        var sp = document.createElement('span');
+                        sp.className = 'lk21-inf-spinner';
+                        var tx = document.createElement('span');
+                        tx.textContent = label || 'Memuat halaman berikutnya...';
+                        bar.appendChild(sp);
+                        bar.appendChild(tx);
+                    },
+                    setDone: function(label) {
+                        bar.innerHTML = '';
+                        var tx = document.createElement('span');
+                        tx.textContent = label || 'Semua film ditampilkan';
+                        bar.appendChild(tx);
+                    },
+                    setError: function(retryFn) {
+                        bar.innerHTML = '';
+                        var btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'lk21-inf-retry';
+                        btn.textContent = 'Gagal memuat · Coba lagi';
+                        btn.addEventListener('click', function() {
+                            if (typeof retryFn === 'function') retryFn();
+                        });
+                        bar.appendChild(btn);
+                    }
+                };
+            }
+
+            function normalizeSameOriginUrl(rawHref) {
+                if (!rawHref) return null;
+                try {
+                    var u = new URL(rawHref, window.location.href);
+                    return window.location.origin + u.pathname + u.search;
+                } catch (e) {
+                    return null;
+                }
+            }
+
+            function findNextPageUrl(doc) {
+                var ul = doc.querySelector('.pagination-wrapper ul.pagination') || doc.querySelector('ul.pagination');
+                if (!ul) return null;
+                var activeLi = ul.querySelector('li.active');
+                var activePage = activeLi ? parseInt((activeLi.textContent || '').trim(), 10) : 1;
+                if (isNaN(activePage) || activePage < 1) activePage = 1;
+                var target = String(activePage + 1);
+                var links = ul.querySelectorAll('a[href]');
+                for (var i = 0; i < links.length; i++) {
+                    var txt = (links[i].textContent || '').trim();
+                    if (txt === target) {
+                        return normalizeSameOriginUrl(links[i].getAttribute('href'));
+                    }
+                }
+                return null;
+            }
+
+            function buildSearchCard(item, thumbBase) {
+                var article = document.createElement('article');
+                article.setAttribute('itemscope', '');
+                article.setAttribute('itemtype', 'https://schema.org/Movie');
+
+                var slug = item && typeof item.slug === 'string' ? item.slug : '';
+                var safeHref = (!slug || /^\s*javascript:/i.test(slug)) ? '#' : '/' + slug.replace(/^\//, '');
+                var link = document.createElement('a');
+                link.setAttribute('href', safeHref);
+                link.setAttribute('itemprop', 'url');
+
+                var fig = document.createElement('figure');
+                var poster = document.createElement('div');
+                poster.className = 'poster';
+
+                if (Number(item.rating) > 0) {
+                    var r = document.createElement('span');
+                    r.className = 'rating';
+                    var star = document.createElement('i');
+                    star.className = 'fa fa-star';
+                    star.setAttribute('aria-hidden', 'true');
+                    var rv = document.createElement('span');
+                    rv.textContent = String(item.rating);
+                    r.appendChild(star);
+                    r.appendChild(rv);
+                    poster.appendChild(r);
+                }
+                if (item.year) {
+                    var y = document.createElement('span');
+                    y.className = 'year';
+                    y.textContent = String(item.year);
+                    poster.appendChild(y);
+                }
+                if (item.quality) {
+                    var q = document.createElement('span');
+                    q.className = 'label label-' + String(item.quality);
+                    q.textContent = String(item.quality);
+                    poster.appendChild(q);
+                }
+                if (item.episode) {
+                    var ep = document.createElement('span');
+                    ep.className = 'episode';
+                    if (String(item.is_complete) === '1') ep.classList.add('complete');
+                    ep.appendChild(document.createTextNode('EPS'));
+                    var st = document.createElement('strong');
+                    st.textContent = String(item.episode);
+                    ep.appendChild(st);
+                    poster.appendChild(ep);
+                }
+                if (item.season) {
+                    var sn = document.createElement('span');
+                    sn.className = 'duration';
+                    sn.textContent = 'S.' + String(item.season);
+                    poster.appendChild(sn);
+                } else if (item.runtime) {
+                    var rt = document.createElement('span');
+                    rt.className = 'duration';
+                    rt.textContent = String(item.runtime);
+                    poster.appendChild(rt);
+                }
+
+                var imgUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+                if (item.poster && typeof item.poster === 'string') {
+                    var low = item.poster.trim().toLowerCase();
+                    if (low.indexOf('javascript:') !== 0 && low.indexOf('data:') !== 0) {
+                        try {
+                            imgUrl = thumbBase ? new URL(item.poster, thumbBase).toString() : item.poster;
+                        } catch (e) {}
+                    }
+                }
+                var cleanTitle = String(item.title || '').replace(/\(\d{4}\)$/, '');
+                var img = document.createElement('img');
+                img.setAttribute('src', imgUrl);
+                img.setAttribute('alt', cleanTitle);
+                img.setAttribute('loading', 'lazy');
+                img.setAttribute('decoding', 'async');
+                poster.appendChild(img);
+
+                var ov = document.createElement('div');
+                ov.className = 'poster-overlay';
+                poster.appendChild(ov);
+                fig.appendChild(poster);
+
+                var cap = document.createElement('figcaption');
+                var h3 = document.createElement('h3');
+                h3.className = 'poster-title';
+                h3.textContent = cleanTitle;
+                cap.appendChild(h3);
+                fig.appendChild(cap);
+
+                link.appendChild(fig);
+                article.appendChild(link);
+                return article;
+            }
+
+            function startSearchInfinite(resultsEl, paginationEl) {
+                var mainEl = document.querySelector('main.site-content');
+                var query = mainEl && mainEl.dataset ? (mainEl.dataset.query || '') : '';
+                var searchBase = document.body && document.body.dataset ? (document.body.dataset.search_url || '') : '';
+                var thumbBase = document.body && document.body.dataset ? (document.body.dataset.thumbnail_url || '') : '';
+                if (!query || !searchBase) return;
+
+                var pageLinks = paginationEl.querySelectorAll('a[data-page]');
+                if (!pageLinks.length) return;
+
+                window.__lk21InfiniteInit = true;
+                var totalPages = 1;
+                var currentPage = 1;
+                for (var i = 0; i < pageLinks.length; i++) {
+                    var n = parseInt(pageLinks[i].getAttribute('data-page') || '1', 10);
+                    if (!isNaN(n) && n > totalPages) totalPages = n;
+                    if (pageLinks[i].parentElement && pageLinks[i].parentElement.classList.contains('active')) {
+                        var c = parseInt(pageLinks[i].getAttribute('data-page') || '1', 10);
+                        if (!isNaN(c)) currentPage = c;
+                    }
+                }
+                if (totalPages <= currentPage) return;
+
+                var seenSlugs = {};
+                var existingLinks = resultsEl.querySelectorAll('article a[href]');
+                for (var s = 0; s < existingLinks.length; s++) {
+                    seenSlugs[existingLinks[s].getAttribute('href')] = true;
+                }
+
+                var status = createInfiniteStatus(resultsEl);
+                var loading = false;
+                var done = false;
+                var observer = null;
+
+                function loadNextSearch() {
+                    if (loading || done) return;
+                    if (currentPage >= totalPages) {
+                        done = true;
+                        if (observer) observer.disconnect();
+                        status.setDone('Semua hasil ditampilkan');
+                        return;
+                    }
+                    loading = true;
+                    status.setLoading('Memuat hasil berikutnya...');
+                    var nextPage = currentPage + 1;
+                    var url = searchBase + 'search.php?s=' + encodeURIComponent(query) + '&page=' + encodeURIComponent(nextPage);
+
+                    fetch(url)
+                        .then(function(resp) {
+                            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                            return resp.json();
+                        })
+                        .then(function(json) {
+                            var items = (json && (json.data || json.items)) || [];
+                            if (json && (json.totalPages || json.total_pages)) {
+                                var tp = Number(json.totalPages || json.total_pages);
+                                if (!isNaN(tp) && tp > totalPages) totalPages = tp;
+                            }
+                            var frag = document.createDocumentFragment();
+                            var addedCount = 0;
+                            for (var k = 0; k < items.length; k++) {
+                                var card = buildSearchCard(items[k], thumbBase);
+                                var a = card.querySelector('a[href]');
+                                var key = a ? a.getAttribute('href') : null;
+                                if (key && seenSlugs[key]) continue;
+                                if (key) seenSlugs[key] = true;
+                                if (a) normalizeAnchor(a);
+                                frag.appendChild(card);
+                                addedCount++;
+                            }
+                            if (addedCount > 0) resultsEl.appendChild(frag);
+                            currentPage = nextPage;
+                            loading = false;
+                            if (currentPage >= totalPages || addedCount === 0) {
+                                done = true;
+                                if (observer) observer.disconnect();
+                                status.setDone('Semua hasil ditampilkan');
+                            } else {
+                                status.setIdle();
+                                setTimeout(function() {
+                                    if (!done && !loading && status.el.getBoundingClientRect().top < window.innerHeight + 500) {
+                                        loadNextSearch();
+                                    }
+                                }, 120);
+                            }
+                        })
+                        .catch(function() {
+                            loading = false;
+                            status.setError(loadNextSearch);
+                        });
+                }
+
+                if (window.IntersectionObserver) {
+                    observer = new IntersectionObserver(function(entries) {
+                        for (var e = 0; e < entries.length; e++) {
+                            if (entries[e].isIntersecting) {
+                                loadNextSearch();
+                                break;
+                            }
+                        }
+                    }, { rootMargin: '500px 0px' });
+                    observer.observe(status.el);
+                }
+            }
+
+            function initInfiniteScroll() {
+                if (window.__lk21InfiniteInit) return;
+
+                var resultsEl = document.getElementById('results');
+                var searchPagination = document.getElementById('pagination');
+                if (resultsEl && searchPagination) {
+                    if (searchPagination.querySelector('a[data-page]')) {
+                        startSearchInfinite(resultsEl, searchPagination);
+                    } else if (!window.__lk21SearchWaitObs && window.MutationObserver) {
+                        window.__lk21SearchWaitObs = new MutationObserver(function() {
+                            if (searchPagination.querySelector('a[data-page]')) {
+                                window.__lk21SearchWaitObs.disconnect();
+                                window.__lk21SearchWaitObs = null;
+                                startSearchInfinite(resultsEl, searchPagination);
+                            }
+                        });
+                        window.__lk21SearchWaitObs.observe(searchPagination, { childList: true, subtree: true });
+                    }
+                    return;
+                }
+
+                var grid = document.querySelector('.gallery-grid, .movie-list, .grid-archive');
+                var pagination = document.querySelector('.pagination-wrapper ul.pagination') || document.querySelector('ul.pagination');
+                if (!grid || !pagination || !grid.parentNode) return;
+
+                var nextUrl = findNextPageUrl(document);
+                if (!nextUrl) {
+                    window.__lk21InfiniteInit = true;
+                    return;
+                }
+
+                window.__lk21InfiniteInit = true;
+                var seenHrefs = {};
+                var initialLinks = grid.querySelectorAll('article a[href]');
+                for (var i = 0; i < initialLinks.length; i++) {
+                    var ih = normalizeSameOriginUrl(initialLinks[i].getAttribute('href'));
+                    if (ih) seenHrefs[ih] = true;
+                }
+
+                var status = createInfiniteStatus(grid);
+                var loading = false;
+                var done = false;
+                var observer = null;
+
+                function loadNextCatalog() {
+                    if (loading || done) return;
+                    if (!nextUrl) {
+                        done = true;
+                        if (observer) observer.disconnect();
+                        status.setDone('Semua film ditampilkan');
+                        return;
+                    }
+                    loading = true;
+                    status.setLoading('Memuat film berikutnya...');
+                    var targetUrl = nextUrl;
+
+                    fetch(targetUrl, { credentials: 'same-origin' })
+                        .then(function(resp) {
+                            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                            return resp.text();
+                        })
+                        .then(function(html) {
+                            var parser = new DOMParser();
+                            var doc = parser.parseFromString(html, 'text/html');
+                            var nextGrid = doc.querySelector('.gallery-grid, .movie-list, .grid-archive');
+                            var cards = nextGrid ? nextGrid.querySelectorAll('article') : [];
+                            var frag = document.createDocumentFragment();
+                            var addedCount = 0;
+
+                            for (var c = 0; c < cards.length; c++) {
+                                var imported = document.importNode(cards[c], true);
+                                var cardLink = imported.querySelector('a[href]');
+                                var key = cardLink ? normalizeSameOriginUrl(cardLink.getAttribute('href')) : null;
+                                if (key && seenHrefs[key]) continue;
+                                if (key) seenHrefs[key] = true;
+
+                                promoteLazyImages(imported);
+                                var allLinks = imported.querySelectorAll('a[target="_blank"]');
+                                for (var l = 0; l < allLinks.length; l++) {
+                                    normalizeAnchor(allLinks[l]);
+                                }
+                                frag.appendChild(imported);
+                                addedCount++;
+                            }
+
+                            if (addedCount > 0) grid.appendChild(frag);
+                            nextUrl = findNextPageUrl(doc);
+                            loading = false;
+
+                            if (!nextUrl || addedCount === 0) {
+                                done = true;
+                                if (observer) observer.disconnect();
+                                status.setDone('Semua film ditampilkan');
+                            } else {
+                                status.setIdle();
+                                setTimeout(function() {
+                                    if (!done && !loading && status.el.getBoundingClientRect().top < window.innerHeight + 500) {
+                                        loadNextCatalog();
+                                    }
+                                }, 120);
+                            }
+                        })
+                        .catch(function() {
+                            loading = false;
+                            status.setError(loadNextCatalog);
+                        });
+                }
+
+                if (window.IntersectionObserver) {
+                    observer = new IntersectionObserver(function(entries) {
+                        for (var e = 0; e < entries.length; e++) {
+                            if (entries[e].isIntersecting) {
+                                loadNextCatalog();
+                                break;
+                            }
+                        }
+                    }, { rootMargin: '500px 0px' });
+                    observer.observe(status.el);
+                }
+            }
+
+            if (document.readyState === 'loading') {
+                if (!window.__lk21InfDomBound) {
+                    window.__lk21InfDomBound = true;
+                    document.addEventListener('DOMContentLoaded', initInfiniteScroll);
+                }
+            } else {
+                initInfiniteScroll();
+            }
+
             return 'ok';
         })();
     """.trimIndent()
