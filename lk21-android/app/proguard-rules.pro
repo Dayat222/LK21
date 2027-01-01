@@ -9,3 +9,5 @@
 }
 -keepattributes *Annotation*,Signature
 -dontwarn android.webkit.**
+-dontwarn androidx.media3.**
+-dontwarn com.google.zxing.**

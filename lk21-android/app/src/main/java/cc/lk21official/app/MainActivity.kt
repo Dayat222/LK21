@@ -40,6 +40,7 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -80,8 +81,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var brandGroup: LinearLayout
     private lateinit var etSearch: EditText
     private lateinit var btnClearSearch: ImageButton
+    private lateinit var btnLibrary: ImageButton
     private lateinit var btnBrowse: ImageButton
     private lateinit var btnCast: ImageButton
+    private lateinit var btnNativePlayer: MaterialButton
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var veilFallbackRunnable: Runnable? = null
@@ -92,7 +95,24 @@ class MainActivity : AppCompatActivity() {
     private var activeStream: StreamCandidate? = null
 
     @Volatile
+    private var activeSubtitle: SubtitleCandidate? = null
+
+    @Volatile
+    private var currentDetailMeta: PageDetailMeta? = null
+
+    @Volatile
     private var currentPageTitle: String = "LK21"
+
+    @Volatile
+    private var currentUrlSnapshot: String = ""
+
+    private data class PageDetailMeta(
+        val path: String,
+        val isDrama: Boolean,
+        val title: String,
+        val posterUrl: String,
+        val meta: String
+    )
 
     @Volatile
     private var isWebPageAtTop: Boolean = true
@@ -180,8 +200,10 @@ class MainActivity : AppCompatActivity() {
         brandGroup = findViewById(R.id.brandGroup)
         etSearch = findViewById(R.id.etSearch)
         btnClearSearch = findViewById(R.id.btnClearSearch)
+        btnLibrary = findViewById(R.id.btnLibrary)
         btnBrowse = findViewById(R.id.btnBrowse)
         btnCast = findViewById(R.id.btnCast)
+        btnNativePlayer = findViewById(R.id.btnNativePlayer)
     }
 
     private fun applyEdgeToEdgeInsets() {
@@ -230,6 +252,11 @@ class MainActivity : AppCompatActivity() {
             etSearch.requestFocus()
         }
 
+        btnLibrary.setOnClickListener {
+            hideKeyboard()
+            showLibrarySheet()
+        }
+
         btnBrowse.setOnClickListener {
             hideKeyboard()
             showBrowseSheet()
@@ -238,6 +265,24 @@ class MainActivity : AppCompatActivity() {
         btnCast.setOnClickListener {
             hideKeyboard()
             showCastSheet()
+        }
+
+        btnNativePlayer.setOnClickListener {
+            val stream = activeStream ?: return@setOnClickListener
+            val meta = currentDetailMeta
+            val fallbackPath = webView.url?.let { Uri.parse(it).encodedPath } ?: ""
+            webView.onPause()
+            startActivity(
+                PlayerActivity.createIntent(
+                    context = this,
+                    stream = stream,
+                    subtitle = activeSubtitle,
+                    pagePath = meta?.path ?: fallbackPath,
+                    posterUrl = meta?.posterUrl.orEmpty(),
+                    metaText = meta?.meta.orEmpty(),
+                    isDrama = meta?.isDrama ?: isCurrentlyOnDrama()
+                )
+            )
         }
         updateCastIconState()
     }
@@ -361,6 +406,7 @@ class MainActivity : AppCompatActivity() {
         webView.webChromeClient = Lk21WebChromeClient()
         webView.addJavascriptInterface(ScrollBridge(), "Lk21Scroll")
         webView.addJavascriptInterface(PlayerBridge(), "Lk21Player")
+        webView.addJavascriptInterface(LibraryBridge(), "Lk21Library")
 
         webView.setDownloadListener { url, _, _, _, _ ->
             val uri = Uri.parse(url)
@@ -407,6 +453,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadUrl(url: String) {
+        currentUrlSnapshot = url
         hideError()
         showLoadingVeil()
         syncBottomNavTab(url)
@@ -668,9 +715,14 @@ class MainActivity : AppCompatActivity() {
         val btnCastScreen = view.findViewById<MaterialButton>(R.id.btnCastScreen)
         val tvStreamStatus = view.findViewById<TextView>(R.id.tvStreamStatus)
         val swTvServer = view.findViewById<SwitchMaterial>(R.id.swTvServer)
-        val tvServerUrlBox = view.findViewById<LinearLayout>(R.id.tvServerUrlBox)
+        val tvServerPanel = view.findViewById<LinearLayout>(R.id.tvServerPanel)
         val tvServerUrl = view.findViewById<TextView>(R.id.tvServerUrl)
+        val ivTvQr = view.findViewById<ImageView>(R.id.ivTvQr)
         val btnCopyTvUrl = view.findViewById<MaterialButton>(R.id.btnCopyTvUrl)
+        val btnRemoteBack = view.findViewById<ImageButton>(R.id.btnRemoteBack)
+        val btnRemotePlayPause = view.findViewById<ImageButton>(R.id.btnRemotePlayPause)
+        val btnRemoteForward = view.findViewById<ImageButton>(R.id.btnRemoteForward)
+        val btnRemoteMute = view.findViewById<ImageButton>(R.id.btnRemoteMute)
         val btnCastExternal = view.findViewById<MaterialButton>(R.id.btnCastExternal)
 
         val stream = activeStream
@@ -678,7 +730,8 @@ class MainActivity : AppCompatActivity() {
             val baseLabel = getString(
                 if (stream.isHls) R.string.cast_stream_ready_hls else R.string.cast_stream_ready_mp4
             )
-            tvStreamStatus.text = "$baseLabel · ${stream.title}"
+            val subSuffix = if (activeSubtitle != null) getString(R.string.cast_sub_badge) else ""
+            tvStreamStatus.text = "$baseLabel$subSuffix · ${stream.title}"
             tvStreamStatus.setTextColor(getColor(R.color.lk_positive))
         } else {
             tvStreamStatus.text = getString(R.string.cast_stream_waiting)
@@ -698,10 +751,13 @@ class MainActivity : AppCompatActivity() {
         fun renderServerBox() {
             val ip = TvCastServer.getLocalIpAddress()
             if (tvCastServer.isRunning() && ip != null) {
-                tvServerUrl.text = "http://$ip:${tvCastServer.port}"
-                tvServerUrlBox.visibility = View.VISIBLE
+                val url = "http://$ip:${tvCastServer.port}"
+                tvServerUrl.text = url
+                val qrSize = (164 * resources.displayMetrics.density).toInt()
+                ivTvQr.setImageBitmap(TvCastServer.generateQrBitmap(url, qrSize))
+                tvServerPanel.visibility = View.VISIBLE
             } else {
-                tvServerUrlBox.visibility = View.GONE
+                tvServerPanel.visibility = View.GONE
             }
         }
 
@@ -717,6 +773,7 @@ class MainActivity : AppCompatActivity() {
                     return@setOnCheckedChangeListener
                 }
                 tvCastServer.currentStream = activeStream
+                tvCastServer.currentSubtitle = activeSubtitle
                 if (!tvCastServer.start()) {
                     swTvServer.isChecked = false
                     Toast.makeText(this, "Gagal menjalankan server TV", Toast.LENGTH_SHORT).show()
@@ -728,6 +785,11 @@ class MainActivity : AppCompatActivity() {
             renderServerBox()
             updateCastIconState()
         }
+
+        btnRemoteBack.setOnClickListener { tvCastServer.sendRemoteCommand("rewind") }
+        btnRemotePlayPause.setOnClickListener { tvCastServer.sendRemoteCommand("toggle_play") }
+        btnRemoteForward.setOnClickListener { tvCastServer.sendRemoteCommand("forward") }
+        btnRemoteMute.setOnClickListener { tvCastServer.sendRemoteCommand("toggle_mute") }
 
         btnCopyTvUrl.setOnClickListener {
             val urlText = tvServerUrl.text?.toString().orEmpty()
@@ -754,6 +816,122 @@ class MainActivity : AppCompatActivity() {
         }
 
         sheet.setContentView(view)
+        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        sheet.behavior.skipCollapsed = true
+        sheet.show()
+    }
+
+    private fun showLibrarySheet() {
+        val sheet = BottomSheetDialog(this, R.style.Theme_LK21_BottomSheet)
+        val view = LayoutInflater.from(this).inflate(R.layout.sheet_library, null)
+
+        val btnTabHistory = view.findViewById<MaterialButton>(R.id.btnTabHistory)
+        val btnTabWatchlist = view.findViewById<MaterialButton>(R.id.btnTabWatchlist)
+        val btnClear = view.findViewById<TextView>(R.id.btnLibraryClear)
+        val listContainer = view.findViewById<LinearLayout>(R.id.libraryListContainer)
+        val tvEmpty = view.findViewById<TextView>(R.id.tvLibraryEmpty)
+
+        var showingHistory = true
+
+        fun styleTabs() {
+            val accentBg = Color.parseColor("#24E11D48")
+            val accentStroke = getColor(R.color.lk_accent)
+            val quietBg = getColor(R.color.lk_bg_raised)
+            val quietStroke = getColor(R.color.lk_hairline)
+            val primaryText = getColor(R.color.lk_text_primary)
+            val secondaryText = getColor(R.color.lk_text_secondary)
+
+            btnTabHistory.backgroundTintList = ColorStateList.valueOf(if (showingHistory) accentBg else quietBg)
+            btnTabHistory.strokeColor = ColorStateList.valueOf(if (showingHistory) accentStroke else quietStroke)
+            btnTabHistory.setTextColor(if (showingHistory) primaryText else secondaryText)
+
+            btnTabWatchlist.backgroundTintList = ColorStateList.valueOf(if (!showingHistory) accentBg else quietBg)
+            btnTabWatchlist.strokeColor = ColorStateList.valueOf(if (!showingHistory) accentStroke else quietStroke)
+            btnTabWatchlist.setTextColor(if (!showingHistory) primaryText else secondaryText)
+
+            btnClear.visibility = if (showingHistory) View.VISIBLE else View.GONE
+        }
+
+        fun renderList() {
+            styleTabs()
+            listContainer.removeAllViews()
+            val items = if (showingHistory) {
+                WatchStore.getHistory(this)
+            } else {
+                WatchStore.getWatchlist(this)
+            }
+            if (items.isEmpty()) {
+                tvEmpty.text = getString(
+                    if (showingHistory) R.string.library_empty_history else R.string.library_empty_watchlist
+                )
+                tvEmpty.visibility = View.VISIBLE
+                return
+            }
+            tvEmpty.visibility = View.GONE
+            val inflater = LayoutInflater.from(this)
+            for (item in items) {
+                val row = inflater.inflate(R.layout.item_library_media, listContainer, false)
+                val ivPoster = row.findViewById<ImageView>(R.id.ivPoster)
+                val tvTitle = row.findViewById<TextView>(R.id.tvItemTitle)
+                val tvMeta = row.findViewById<TextView>(R.id.tvItemMeta)
+                val pb = row.findViewById<ProgressBar>(R.id.pbItemProgress)
+                val btnRemove = row.findViewById<ImageButton>(R.id.btnRemoveItem)
+
+                tvTitle.text = item.title
+                val sectionTag = if (item.isDrama) "Drama" else "Movie"
+                val progressText = if (item.durationMs > 0L && item.positionMs > 5_000L) {
+                    "${WatchStore.formatDuration(item.positionMs)} / ${WatchStore.formatDuration(item.durationMs)}"
+                } else {
+                    ""
+                }
+                tvMeta.text = listOf(sectionTag, item.meta, progressText)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+
+                if (item.durationMs > 0L && item.positionMs > 0L) {
+                    pb.visibility = View.VISIBLE
+                    pb.progress = ((item.positionMs * 100L) / item.durationMs).toInt().coerceIn(0, 100)
+                } else {
+                    pb.visibility = View.GONE
+                }
+
+                WatchStore.PosterLoader.load(item.posterUrl, ivPoster)
+
+                row.setOnClickListener {
+                    val base = if (item.isDrama) prefs.getDramaBaseUrl() else prefs.getMovieBaseUrl()
+                    val fullUrl = base.trimEnd('/') + WatchStore.normalizePath(item.path)
+                    sheet.dismiss()
+                    loadUrl(fullUrl)
+                }
+                btnRemove.setOnClickListener {
+                    if (showingHistory) {
+                        WatchStore.removeHistory(this, item.path)
+                    } else {
+                        WatchStore.removeWatchlist(this, item.path)
+                    }
+                    renderList()
+                }
+                listContainer.addView(row)
+            }
+        }
+
+        btnTabHistory.setOnClickListener {
+            showingHistory = true
+            renderList()
+        }
+        btnTabWatchlist.setOnClickListener {
+            showingHistory = false
+            renderList()
+        }
+        btnClear.setOnClickListener {
+            WatchStore.clearHistory(this)
+            renderList()
+        }
+
+        renderList()
+        sheet.setContentView(view)
+        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        sheet.behavior.skipCollapsed = true
         sheet.show()
     }
 
@@ -1119,7 +1297,20 @@ class MainActivity : AppCompatActivity() {
                 if (candidate != null && candidate.url != activeStream?.url) {
                     activeStream = candidate
                     tvCastServer.currentStream = candidate
-                    runOnUiThread { updateCastIconState() }
+                    runOnUiThread {
+                        updateCastIconState()
+                        if (!isTopLevelDestination(webView.url)) {
+                            btnNativePlayer.visibility = View.VISIBLE
+                        }
+                    }
+                }
+                val subCandidate = TvCastServer.detectSubtitle(
+                    request.url,
+                    request.requestHeaders ?: emptyMap()
+                )
+                if (subCandidate != null && subCandidate.url != activeSubtitle?.url) {
+                    activeSubtitle = subCandidate
+                    tvCastServer.currentSubtitle = subCandidate
                 }
             }
             return null
@@ -1172,6 +1363,7 @@ class MainActivity : AppCompatActivity() {
             super.onPageStarted(view, url, favicon)
             isWebPageAtTop = true
             if (!url.isNullOrBlank()) {
+                currentUrlSnapshot = url
                 val rewritten = AdBlocker.rewriteUnifiedUrl(
                     uri = Uri.parse(url),
                     movieBaseUrl = prefs.getMovieBaseUrl(),
@@ -1185,6 +1377,13 @@ class MainActivity : AppCompatActivity() {
             }
             hideError()
             if (!url.isNullOrBlank() && !isSameDocumentAnchor(view?.url, url)) {
+                activeStream = null
+                activeSubtitle = null
+                currentDetailMeta = null
+                tvCastServer.currentStream = null
+                tvCastServer.currentSubtitle = null
+                btnNativePlayer.visibility = View.GONE
+                updateCastIconState()
                 showLoadingVeil()
             }
             syncBottomNavTab(url)
@@ -1201,6 +1400,7 @@ class MainActivity : AppCompatActivity() {
             super.onPageFinished(view, url)
             swipeRefresh.isRefreshing = false
             progressBar.visibility = View.GONE
+            if (!url.isNullOrBlank()) currentUrlSnapshot = url
             view?.title?.takeIf { it.isNotBlank() }?.let { currentPageTitle = it }
             syncBottomNavTab(url)
             syncHeaderNavState(url)
@@ -1274,6 +1474,44 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun enterPip() {
             runOnUiThread { enterVideoPipMode() }
+        }
+    }
+
+    private inner class LibraryBridge {
+        private fun isDramaFromSnapshot(): Boolean {
+            val host = currentUrlSnapshot.takeIf { it.isNotBlank() }?.let { Uri.parse(it).host }
+                ?: return false
+            return AdBlocker.isDramaHost(host, dramaMirrorHost())
+        }
+
+        @JavascriptInterface
+        fun onDetailPage(path: String, title: String, posterUrl: String, meta: String) {
+            val isDrama = isDramaFromSnapshot()
+            val normPath = WatchStore.normalizePath(path)
+            if (normPath.isEmpty() || normPath == "/") return
+            currentDetailMeta = PageDetailMeta(normPath, isDrama, title, posterUrl, meta)
+            WatchStore.recordHistory(this@MainActivity, normPath, isDrama, title, posterUrl, meta)
+        }
+
+        @JavascriptInterface
+        fun isSaved(path: String): Boolean {
+            return WatchStore.isInWatchlist(this@MainActivity, path)
+        }
+
+        @JavascriptInterface
+        fun toggleSave(path: String, title: String, posterUrl: String, meta: String): Boolean {
+            val isDrama = isDramaFromSnapshot()
+            val nowSaved = WatchStore.toggleWatchlist(
+                this@MainActivity, path, isDrama, title, posterUrl, meta
+            )
+            runOnUiThread {
+                Toast.makeText(
+                    this@MainActivity,
+                    if (nowSaved) R.string.toast_saved_watchlist else R.string.toast_removed_watchlist,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return nowSaved
         }
     }
 }

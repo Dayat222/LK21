@@ -939,6 +939,97 @@ object CinemaTheme {
                 }, true);
             }
 
+            if (window.Lk21Library) {
+                function extractDetailMeta() {
+                    var h1 = document.querySelector('.movie-info h1');
+                    if (!h1) return null;
+                    var title = (h1.textContent || '').trim();
+                    if (!title) return null;
+                    var posterUrl = '';
+                    var ldScripts = document.querySelectorAll('script[type="application/ld+json"]');
+                    for (var i = 0; i < ldScripts.length; i++) {
+                        try {
+                            var obj = JSON.parse(ldScripts[i].textContent || '{}');
+                            if (obj && typeof obj.image === 'string' && obj.image.indexOf('http') === 0) {
+                                posterUrl = obj.image;
+                                break;
+                            }
+                        } catch (e) {}
+                    }
+                    if (!posterUrl) {
+                        var wh = document.getElementById('watch-history-data');
+                        if (wh) {
+                            try {
+                                var wd = JSON.parse(wh.textContent || '{}');
+                                if (wd && typeof wd.poster === 'string') posterUrl = wd.poster;
+                            } catch (e) {}
+                        }
+                    }
+                    if (!posterUrl) {
+                        var adVideo = document.getElementById('videoAd');
+                        if (adVideo && adVideo.getAttribute('poster')) {
+                            posterUrl = adVideo.getAttribute('poster');
+                        }
+                    }
+                    var metaParts = [];
+                    var spans = document.querySelectorAll('.movie-info .info-tag span');
+                    for (var s = 0; s < spans.length; s++) {
+                        var st = (spans[s].textContent || '').trim();
+                        if (st) metaParts.push(st);
+                    }
+                    return {
+                        path: window.location.pathname || '/',
+                        title: title,
+                        posterUrl: posterUrl || '',
+                        meta: metaParts.slice(0, 3).join(' · ')
+                    };
+                }
+
+                function updateSaveBtnLabel(btn, saved) {
+                    if (!btn) return;
+                    btn.innerHTML = '<i class="fa-bookmark"></i> ' + (saved ? 'Tersimpan' : 'Save');
+                    if (saved) {
+                        btn.style.borderColor = 'rgba(225,29,72,0.55)';
+                        btn.style.color = '#EDEDED';
+                    } else {
+                        btn.style.borderColor = '';
+                        btn.style.color = '';
+                    }
+                }
+
+                var detail = extractDetailMeta();
+                if (detail) {
+                    if (window.__lk21DetailSentPath !== detail.path) {
+                        window.__lk21DetailSentPath = detail.path;
+                        try {
+                            window.Lk21Library.onDetailPage(detail.path, detail.title, detail.posterUrl, detail.meta);
+                        } catch (e) {}
+                    }
+                    var saveBtn = document.getElementById('btn-save');
+                    if (saveBtn) {
+                        try {
+                            updateSaveBtnLabel(saveBtn, !!window.Lk21Library.isSaved(detail.path));
+                        } catch (e) {}
+                    }
+                }
+
+                if (!window.__lk21SaveBound) {
+                    window.__lk21SaveBound = true;
+                    document.addEventListener('click', function(ev) {
+                        var btn = ev.target && ev.target.closest ? ev.target.closest('#btn-save') : null;
+                        if (!btn) return;
+                        var d = extractDetailMeta();
+                        if (!d || !window.Lk21Library) return;
+                        ev.preventDefault();
+                        ev.stopImmediatePropagation();
+                        try {
+                            var nowSaved = !!window.Lk21Library.toggleSave(d.path, d.title, d.posterUrl, d.meta);
+                            updateSaveBtnLabel(btn, nowSaved);
+                        } catch (e) {}
+                    }, true);
+                }
+            }
+
             if (!window.__lk21ScrollTrack && window.Lk21Scroll) {
                 window.__lk21ScrollTrack = true;
                 var lastTop = null;

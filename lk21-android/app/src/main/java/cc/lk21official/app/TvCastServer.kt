@@ -1,7 +1,12 @@
 package cc.lk21official.app
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.webkit.CookieManager
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -28,10 +33,26 @@ data class StreamCandidate(
     val id: String = UUID.randomUUID().toString()
 )
 
+data class SubtitleCandidate(
+    val url: String,
+    val headers: Map<String, String>,
+    val label: String = "Indonesia",
+    val id: String = UUID.randomUUID().toString()
+)
+
 class TvCastServer(val port: Int = DEFAULT_PORT) {
 
     @Volatile
     var currentStream: StreamCandidate? = null
+
+    @Volatile
+    var currentSubtitle: SubtitleCandidate? = null
+
+    @Volatile
+    private var cmdSeq: Long = 0L
+
+    @Volatile
+    private var cmdAction: String = ""
 
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
@@ -41,6 +62,12 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
     private var running: Boolean = false
 
     fun isRunning(): Boolean = running
+
+    @Synchronized
+    fun sendRemoteCommand(action: String) {
+        cmdAction = action
+        cmdSeq++
+    }
 
     @Synchronized
     fun start(): Boolean {
@@ -126,6 +153,7 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
                 }
                 "/api/state" -> {
                     val stream = currentStream
+                    val sub = currentSubtitle
                     val json = JSONObject().apply {
                         if (stream != null) {
                             put("ready", true)
@@ -136,6 +164,16 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
                         } else {
                             put("ready", false)
                         }
+                        if (sub != null) {
+                            put("subtitleId", sub.id)
+                            put("subtitleLabel", sub.label)
+                            put("subtitleUrl", "/subtitle?id=" + URLEncoder.encode(sub.id, "UTF-8"))
+                        } else {
+                            put("subtitleId", "")
+                            put("subtitleUrl", "")
+                        }
+                        put("cmdSeq", cmdSeq)
+                        put("cmdAction", cmdAction)
                     }.toString().toByteArray(Charsets.UTF_8)
                     writeHeaders(
                         out,
@@ -147,6 +185,7 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
                     if (method != "HEAD") out.write(json)
                     out.flush()
                 }
+                "/subtitle" -> handleSubtitle(out, method == "HEAD")
                 "/proxy" -> handleProxy(rawQuery, clientHeaders, out, method == "HEAD")
                 else -> {
                     val body = "Not Found".toByteArray(Charsets.UTF_8)
@@ -156,6 +195,61 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
                 }
             }
         }
+    }
+
+    private fun handleSubtitle(out: OutputStream, headOnly: Boolean) {
+        val sub = currentSubtitle
+        if (sub == null) {
+            writeSimpleError(out, "404 Not Found", "No subtitle")
+            return
+        }
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(sub.url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 15000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                for ((k, v) in sub.headers) {
+                    setRequestProperty(k, v)
+                }
+                if (!sub.headers.keys.any { it.equals("User-Agent", true) }) {
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                    )
+                }
+            }
+            if (conn.responseCode !in 200..299) {
+                writeSimpleError(out, "502 Bad Gateway", "Subtitle fetch failed")
+                return
+            }
+            val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val vtt = convertToWebVtt(raw).toByteArray(Charsets.UTF_8)
+            writeHeaders(
+                out,
+                "200 OK",
+                "text/vtt; charset=utf-8",
+                vtt.size.toLong(),
+                mapOf("Cache-Control" to "no-store")
+            )
+            if (!headOnly) out.write(vtt)
+            out.flush()
+        } catch (e: Exception) {
+            try {
+                writeSimpleError(out, "502 Bad Gateway", e.message ?: "Subtitle error")
+            } catch (_: Exception) {
+            }
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun convertToWebVtt(raw: String): String {
+        val cleaned = raw.removePrefix("\uFEFF").replace("\r\n", "\n").replace("\r", "\n").trim()
+        if (cleaned.startsWith("WEBVTT", ignoreCase = true)) return cleaned + "\n"
+        val tsRegex = Regex("""(\d{2}:\d{2}:\d{2}),(\d{3})""")
+        return "WEBVTT\n\n" + tsRegex.replace(cleaned, "$1.$2") + "\n"
     }
 
     private fun handleProxy(
@@ -369,12 +463,7 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
             val isMp4 = pathLower.endsWith(".mp4") || lower.contains(".mp4?")
             if (!isHls && !isMp4) return null
 
-            val filtered = HashMap<String, String>()
-            for ((k, v) in requestHeaders) {
-                if (SAFE_HEADERS.contains(k.lowercase(Locale.ROOT)) && v.isNotBlank()) {
-                    filtered[k] = v
-                }
-            }
+            val filtered = filterHeaders(requestHeaders)
 
             val cleanTitle = pageTitle
                 .replace("Lk21", "", ignoreCase = true)
@@ -388,6 +477,59 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
                 headers = filtered,
                 isHls = isHls
             )
+        }
+
+        fun detectSubtitle(
+            uri: Uri,
+            requestHeaders: Map<String, String>
+        ): SubtitleCandidate? {
+            val fullUrl = uri.toString()
+            val lower = fullUrl.lowercase(Locale.ROOT)
+            val pathLower = (uri.encodedPath ?: "").lowercase(Locale.ROOT)
+            if (lower.contains("donasi.assetsy.de") || lower.contains("stopjudi")) return null
+
+            val isSub = pathLower.endsWith(".vtt") || lower.contains(".vtt?") ||
+                pathLower.endsWith(".srt") || lower.contains(".srt?")
+            if (!isSub) return null
+
+            val label = when {
+                lower.contains("eng") || lower.contains("_en") || lower.contains(".en.") -> "English"
+                else -> "Indonesia"
+            }
+
+            return SubtitleCandidate(
+                url = fullUrl,
+                headers = filterHeaders(requestHeaders),
+                label = label
+            )
+        }
+
+        private fun filterHeaders(requestHeaders: Map<String, String>): Map<String, String> {
+            val filtered = HashMap<String, String>()
+            for ((k, v) in requestHeaders) {
+                if (SAFE_HEADERS.contains(k.lowercase(Locale.ROOT)) && v.isNotBlank()) {
+                    filtered[k] = v
+                }
+            }
+            return filtered
+        }
+
+        fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {
+            return try {
+                val hints = mapOf(EncodeHintType.MARGIN to 1)
+                val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
+                val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                val fg = Color.parseColor("#0F0F10")
+                val bg = Color.WHITE
+                for (y in 0 until sizePx) {
+                    for (x in 0 until sizePx) {
+                        bmp.setPixel(x, y, if (matrix.get(x, y)) fg else bg)
+                    }
+                }
+                bmp
+            } catch (_: Exception) {
+                null
+            }
         }
 
         fun getLocalIpAddress(): String? {
@@ -423,12 +565,15 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
                 * { box-sizing: border-box; margin: 0; padding: 0; }
                 html, body { width: 100%; height: 100%; background: #0F0F10; color: #EDEDED; overflow: hidden; font-family: -apple-system, Roboto, sans-serif; }
                 video { width: 100%; height: 100%; object-fit: contain; background: #000; display: none; }
+                video::cue { background: rgba(15,15,16,0.72); color: #FFFFFF; font-size: 1.05em; line-height: 1.4; }
                 #waiting { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; }
                 #brand { font-size: 28px; font-weight: 500; letter-spacing: 0.02em; display: inline-flex; align-items: center; gap: 8px; }
                 #dot { width: 8px; height: 8px; border-radius: 99px; background: #E11D48; display: inline-block; }
                 #hint { font-size: 16px; color: #A1A1A6; }
                 #titleBar { position: fixed; top: 0; left: 0; right: 0; padding: 20px 28px; background: linear-gradient(to bottom, rgba(15,15,16,0.88), transparent); font-size: 20px; font-weight: 500; opacity: 0; transition: opacity 0.35s ease; pointer-events: none; }
                 #titleBar.show { opacity: 1; }
+                #hud { position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); background: rgba(25,25,27,0.88); color: #EDEDED; border: 1px solid rgba(237,237,237,0.16); border-radius: 999px; padding: 8px 18px; font-size: 15px; font-weight: 500; opacity: 0; transition: opacity 0.2s ease; pointer-events: none; }
+                #hud.show { opacity: 1; }
               </style>
             </head>
             <body>
@@ -436,15 +581,20 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
                 <div id="brand">LK21 <span id="dot"></span> TV</div>
                 <div id="hint">Putar film di HP untuk mulai menonton</div>
               </div>
-              <video id="v" controls autoplay playsinline></video>
+              <video id="v" controls autoplay playsinline crossorigin="anonymous"></video>
               <div id="titleBar"></div>
+              <div id="hud"></div>
               <script>
                 var video = document.getElementById('v');
                 var waiting = document.getElementById('waiting');
                 var titleBar = document.getElementById('titleBar');
+                var hud = document.getElementById('hud');
                 var currentId = null;
+                var currentSubId = '';
+                var lastCmdSeq = null;
                 var hls = null;
                 var titleTimer = null;
+                var hudTimer = null;
 
                 function showTitle(text) {
                   titleBar.textContent = text || 'LK21';
@@ -453,9 +603,64 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
                   titleTimer = setTimeout(function() { titleBar.classList.remove('show'); }, 5000);
                 }
 
+                function showHud(text) {
+                  hud.textContent = text;
+                  hud.classList.add('show');
+                  clearTimeout(hudTimer);
+                  hudTimer = setTimeout(function() { hud.classList.remove('show'); }, 1400);
+                }
+
+                function syncSubtitle(state) {
+                  var nextSubId = (state && state.subtitleId) ? state.subtitleId : '';
+                  if (nextSubId === currentSubId) return;
+                  currentSubId = nextSubId;
+                  var oldTracks = video.querySelectorAll('track');
+                  for (var i = 0; i < oldTracks.length; i++) oldTracks[i].parentNode.removeChild(oldTracks[i]);
+                  if (!state.subtitleUrl) return;
+                  var tr = document.createElement('track');
+                  tr.kind = 'subtitles';
+                  tr.srclang = 'id';
+                  tr.label = state.subtitleLabel || 'Indonesia';
+                  tr.src = state.subtitleUrl;
+                  tr.default = true;
+                  tr.addEventListener('load', function() {
+                    if (tr.track) tr.track.mode = 'showing';
+                  });
+                  video.appendChild(tr);
+                  setTimeout(function() {
+                    if (video.textTracks && video.textTracks[0]) {
+                      video.textTracks[0].mode = 'showing';
+                    }
+                  }, 300);
+                }
+
+                function runCommand(action) {
+                  if (action === 'toggle_play') {
+                    if (video.paused) {
+                      video.play().catch(function() {});
+                      showHud('Putar');
+                    } else {
+                      video.pause();
+                      showHud('Jeda');
+                    }
+                  } else if (action === 'rewind') {
+                    video.currentTime = Math.max(0, (video.currentTime || 0) - 10);
+                    showHud('-10 dtk');
+                  } else if (action === 'forward') {
+                    var dur = video.duration || 0;
+                    var next = (video.currentTime || 0) + 10;
+                    video.currentTime = dur > 0 ? Math.min(dur, next) : next;
+                    showHud('+10 dtk');
+                  } else if (action === 'toggle_mute') {
+                    video.muted = !video.muted;
+                    showHud(video.muted ? 'Mute' : 'Suara aktif');
+                  }
+                }
+
                 function loadStream(state) {
                   waiting.style.display = 'none';
                   video.style.display = 'block';
+                  currentSubId = '';
                   if (hls) { hls.destroy(); hls = null; }
                   if (state.isHls && window.Hls && Hls.isSupported()) {
                     hls = new Hls({ enableWorker: true });
@@ -469,15 +674,27 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
                     video.play().catch(function() {});
                   }
                   showTitle(state.title);
+                  syncSubtitle(state);
                 }
 
                 function poll() {
                   fetch('/api/state', { cache: 'no-store' })
                     .then(function(r) { return r.json(); })
                     .then(function(state) {
-                      if (state && state.ready && state.id !== currentId) {
+                      if (!state) return;
+                      if (state.ready && state.id !== currentId) {
                         currentId = state.id;
                         loadStream(state);
+                      } else if (state.ready) {
+                        syncSubtitle(state);
+                      }
+                      if (typeof state.cmdSeq === 'number') {
+                        if (lastCmdSeq === null) {
+                          lastCmdSeq = state.cmdSeq;
+                        } else if (state.cmdSeq > lastCmdSeq) {
+                          lastCmdSeq = state.cmdSeq;
+                          runCommand(state.cmdAction);
+                        }
                       }
                     })
                     .catch(function() {});
@@ -485,7 +702,13 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
 
                 document.addEventListener('keydown', function(e) {
                   if (e.key === 'Enter' || e.key === ' ') {
-                    if (video.paused) video.play().catch(function() {}); else video.pause();
+                    runCommand('toggle_play');
+                  } else if (e.key === 'ArrowLeft') {
+                    runCommand('rewind');
+                  } else if (e.key === 'ArrowRight') {
+                    runCommand('forward');
+                  } else if (e.key === 'm' || e.key === 'M') {
+                    runCommand('toggle_mute');
                   } else if (e.key === 'f' || e.key === 'F') {
                     if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(function() {});
                     else document.exitFullscreen().catch(function() {});
@@ -493,7 +716,7 @@ class TvCastServer(val port: Int = DEFAULT_PORT) {
                 });
 
                 poll();
-                setInterval(poll, 3000);
+                setInterval(poll, 1000);
               </script>
             </body>
             </html>

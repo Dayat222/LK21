@@ -107,23 +107,34 @@
             </LinearLayout>
 
             <ImageButton
+                android:id="@+id/btnLibrary"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_library"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_bookmark"
+                app:tint="@color/lk_text_secondary" />
+
+            <ImageButton
                 android:id="@+id/btnCast"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_cast"
-                android:padding="10dp"
+                android:padding="8dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_cast"
                 app:tint="@color/lk_text_secondary" />
 
             <ImageButton
                 android:id="@+id/btnBrowse"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_browse"
-                android:padding="10dp"
+                android:padding="8dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_tune"
                 app:tint="@color/lk_text_secondary" />
@@ -226,6 +237,29 @@
                         app:cornerRadius="10dp" />
                 </LinearLayout>
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnNativePlayer"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_gravity="bottom|end"
+                android:layout_margin="16dp"
+                android:elevation="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:paddingHorizontal="14dp"
+                android:text="@string/action_native_player"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:visibility="gone"
+                app:backgroundTint="@color/lk_accent"
+                app:cornerRadius="999dp"
+                app:icon="@drawable/ic_play"
+                app:iconGravity="textStart"
+                app:iconPadding="6dp"
+                app:iconSize="16dp"
+                app:iconTint="#FFFFFF" />
         </FrameLayout>
 
         <View
